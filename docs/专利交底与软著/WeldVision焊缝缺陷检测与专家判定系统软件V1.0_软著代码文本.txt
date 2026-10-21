@@ -1,0 +1,3010 @@
+========================================================================
+ WeldVision 焊缝缺陷检测与专家判定系统软件 V1.0 - 源代码前 30 页
+========================================================================
+
+"""
+焊缝缺陷智能检测专家系统 - 统一启动入口
+"""
+import os
+import sys
+import argparse
+from pathlib import Path
+project_root = Path(__file__).resolve().parent
+sys.path.insert(0, str(project_root))
+if sys.platform == 'win32':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stderr.reconfigure(encoding='utf-8')
+    except AttributeError:
+        import io
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
+        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
+def run_detection(image_path, conf_threshold):
+    from expert_system import IntelligentDefectExpertSystem
+    expert_system_dir = project_root / 'expert_system'
+    custom_models = {}
+    welding_model = expert_system_dir / 'welding_defects_yolo11x.pt'
+    if welding_model.exists():
+        custom_models['welding_specialized'] = str(welding_model)
+    trained_model = expert_system_dir / 'best.pt'
+    if trained_model.exists():
+        custom_models['trained_model'] = str(trained_model)
+    expert = IntelligentDefectExpertSystem(custom_models=custom_models)
+    print(f"\n🔍 执行检测: {image_path}")
+    result = expert.detect(str(image_path), conf_threshold=conf_threshold)
+    if result['success']:
+        print("\n" + "="*60)
+        print("✅ 检测成功")
+        print(f"📊 总缺陷数: {result['total_defects']}")
+        print(f"📦 缺陷类型: {', '.join(result['defect_types'].keys()) if result['defect_types'] else '无'}")
+        print(f"🖼️  可视化图片: {result['visualization']}")
+        if 'markdown_report' in result:
+            print(f"📋 规范质检报告已保存: {result['markdown_report']}")
+        print("="*60)
+    else:
+        print(f"\n❌ 检测失败: {result.get('error', '未知错误')}")
+def run_web(host, port, debug):
+    web_app_dir = project_root / 'web_app'
+    sys.path.insert(0, str(web_app_dir))
+    from web_app_expert import main as web_main
+    sys.argv = [sys.argv[0]]
+    if host:
+        sys.argv.extend(['--host', host])
+    if port:
+        sys.argv.extend(['--port', str(port)])
+    if debug:
+        sys.argv.append('--debug')
+    web_main()
+def run_build_db():
+    from expert_system.tools.build_vector_db import build_db
+    print("🔨 开始构建向量数据库...")
+    build_db()
+    print("✅ 向量数据库构建完成。")
+def main():
+    parser = argparse.ArgumentParser(description="焊缝缺陷智能检测专家系统")
+    parser.add_argument('--image', type=str, help='指定要检测的焊缝图片路径')
+    parser.add_argument('--conf', type=float, default=0.1, help='检测置信度阈值 (默认: 0.1)')
+    parser.add_argument('--web', action='store_true', help='启动 Web 交互界面')
+    parser.add_argument('--host', type=str, default='0.0.0.0', help='Web 服务 host (默认: 0.0.0.0)')
+    parser.add_argument('--port', type=int, default=5000, help='Web 服务端口 (默认: 5000)')
+    parser.add_argument('--debug', action='store_true', help='Web 服务以 debug 模式运行')
+    parser.add_argument('--build-db', action='store_true', help='重新构建密集向量数据库')
+    args = parser.parse_args()
+    if not (args.image or args.web or args.build_db):
+        test_image = project_root / 'data' / 'blow_hole1.png'
+        if test_image.exists():
+            print("💡 未指定参数，默认进行演示检测...")
+            run_detection(test_image, args.conf)
+        else:
+            parser.print_help()
+            sys.exit(0)
+    elif args.build_db:
+        run_build_db()
+    elif args.web:
+        run_web(args.host, args.port, args.debug)
+    elif args.image:
+        run_detection(args.image, args.conf)
+if __name__ == '__main__':
+    main()
+"""
+焊缝缺陷智能检测专家系统
+功能：
+1. 多模型集成检测（YOLO + 零样本检测）
+2. 自动识别各种缺陷类型
+3. 生成结构化报告
+"""
+import os
+import cv2
+import numpy as np
+from pathlib import Path
+try:
+    from dhf_yolo_extensions import register_modules
+    register_modules()
+except ImportError:
+    try:
+        from expert_system.dhf_yolo_extensions import register_modules
+        register_modules()
+    except Exception as e:
+        print(f"⚠️  注册 DHF-SYOLO 自定义扩展模块失败: {e}")
+from ultralytics import YOLO
+import json
+from datetime import datetime
+def cv_imread(file_path):
+    """支持中文路径的图片读取"""
+    try:
+        return cv2.imdecode(np.fromfile(str(file_path), dtype=np.uint8), cv2.IMREAD_COLOR)
+    except Exception as e:
+        print(f"读取图片失败: {file_path}, 错误: {e}")
+        return None
+def cv_imwrite(file_path, img):
+    """支持中文路径的图片保存"""
+    try:
+        ext = os.path.splitext(str(file_path))[1]
+        if not ext:
+            ext = '.jpg'
+        result, nparr = cv2.imencode(ext, img)
+        if result:
+            nparr.tofile(str(file_path))
+            return True
+        return False
+    except Exception as e:
+        print(f"保存图片失败: {file_path}, 错误: {e}")
+        return False
+class NpEncoder(json.JSONEncoder):
+    """支持 NumPy 数据类型序列化的 JSON 编码器"""
+    def default(self, obj):
+        if isinstance(obj, (np.integer, np.int64, np.int32)):
+            return int(obj)
+        elif isinstance(obj, (np.floating, np.float64, np.float32)):
+            return float(obj)
+        elif isinstance(obj, np.ndarray):
+            return obj.tolist()
+        return super(NpEncoder, self).default(obj)
+class IntelligentDefectExpertSystem:
+    """智能缺陷检测专家系统"""
+    def __init__(self, custom_models=None):
+        """
+        初始化专家系统
+        Args:
+            custom_models: 自定义训练的模型列表
+        """
+        print("="*60)
+        print("🤖 初始化智能缺陷检测专家系统")
+        print("="*60)
+        self.models = {}
+        self.defect_knowledge_base = self._build_knowledge_base()
+        if custom_models:
+            print("\n📥 加载自定义模型...")
+            for name, path in custom_models.items():
+                if os.path.exists(path):
+                    try:
+                        model = YOLO(path)
+                        self.models[name] = model
+                        print(f"✅ {name} 模型加载成功: {path}")
+                    except Exception as e:
+                        print(f"⚠️  {name} 模型加载失败: {e}")
+        print("\n📥 初始化 WeldMoE 几何专家协同量化系统...")
+        try:
+            from expert_system.weld_moe import WeldMoESystem
+            self.weld_moe = WeldMoESystem()
+            print("✅ WeldMoE 系统加载成功")
+        except Exception as e:
+            print(f"⚠️  WeldMoE 系统加载失败: {e}")
+            self.weld_moe = None
+        print("\n📥 初始化 SpecRAG-LLM 规范质检报告生成系统...")
+        try:
+            from expert_system.rag_reporter import WeldReportGenerator
+            self.report_generator = WeldReportGenerator()
+            print("✅ SpecRAG-LLM 系统加载成功")
+        except Exception as e:
+            print(f"⚠️  SpecRAG-LLM 系统加载失败: {e}")
+            self.report_generator = None
+        print("\n" + "="*60)
+        print(f"✅ 系统初始化完成！已加载 {len(self.models)} 个模型")
+        print("="*60)
+    def _build_knowledge_base(self):
+        """构建缺陷知识库"""
+        return {
+            'weld_defects': {
+                'blow_hole': {
+                    'name_cn': '气孔',
+                    'severity': 'medium',
+                    'shape': 'circular',
+                    'standard': 'ISO 5817 / GB/T 19418',
+                    'description': '焊接过程中气体未逸出形成的孔洞'
+                },
+                'porosity': {
+                    'name_cn': '气孔',
+                    'severity': 'medium',
+                    'shape': 'circular',
+                    'standard': 'ISO 5817 / GB/T 19418',
+                    'description': '焊接过程中气体未逸出形成的孔洞'
+                },
+                'crack': {
+                    'name_cn': '裂纹',
+                    'severity': 'critical',
+                    'shape': 'linear',
+                    'standard': 'ISO 5817 / GB/T 19418',
+                    'description': '金属断裂形成的线状缺陷'
+                },
+                'Surface Crack-SC': {
+                    'name_cn': '表面裂纹',
+                    'severity': 'critical',
+                    'shape': 'linear',
+                    'standard': 'ISO 5817 / GB/T 19418',
+                    'description': '焊缝表面肉眼可见的金属开裂'
+                },
+                'Burn Through-BT': {
+                    'name_cn': '烧穿',
+                    'severity': 'critical',
+                    'shape': 'irregular',
+                    'standard': 'ISO 5817 / GB/T 19418',
+                    'description': '焊接热输入过大导致熔池塌陷流出，形成穿孔性损伤，属于一票否决严重缺陷'
+                },
+                'Lack of Fusion-LOF': {
+                    'name_cn': '表面未熔合',
+                    'severity': 'critical',
+                    'shape': 'linear',
+                    'standard': 'ISO 5817 / GB/T 19418',
+                    'description': '焊缝与母材之间未熔化结合的间隙'
+                },
+                'Undercut-UC': {
+                    'name_cn': '咬边',
+                    'severity': 'high',
+                    'shape': 'linear',
+                    'standard': 'ISO 5817 / GB/T 19418',
+                    'description': '沿着焊趾的母材部位产生的凹陷或沟槽'
+                },
+                'undercut': {
+                    'name_cn': '咬边',
+                    'severity': 'high',
+                    'shape': 'linear',
+                    'standard': 'ISO 5817 / GB/T 19418',
+                    'description': '沿着焊趾的母材部位产生的凹陷或沟槽'
+                },
+                'Spatter-SR': {
+                    'name_cn': '飞溅',
+                    'severity': 'low',
+                    'shape': 'irregular',
+                    'standard': 'ISO 5817 / GB/T 19418',
+                    'description': '焊接时飞散在母材和焊缝周围的金属小颗粒'
+                },
+                'Contamination-CN': {
+                    'name_cn': '表面污染',
+                    'severity': 'medium',
+                    'shape': 'irregular',
+                    'standard': 'ISO 5817 / GB/T 19418',
+                    'description': '焊缝表面附着杂质或锈蚀'
+                },
+                'slag': {
+                    'name_cn': '夹渣',
+                    'severity': 'high',
+                    'shape': 'irregular',
+                    'standard': 'ISO 5817 / GB/T 19418',
+                    'description': '焊接时熔渣残留于焊缝内部或表面'
+                }
+            },
+            'surface_defects': {
+                'crazing': {'name_cn': '龟裂', 'severity': 'medium'},
+                'inclusion': {'name_cn': '夹杂', 'severity': 'high'},
+                'patches': {'name_cn': '斑块', 'severity': 'low'},
+                'pitted_surface': {'name_cn': '麻点', 'severity': 'medium'},
+                'rolled-in_scale': {'name_cn': '轧入氧化皮', 'severity': 'medium'},
+                'scratches': {'name_cn': '划痕', 'severity': 'low'}
+            }
+        }
+    def detect(self, image_path, conf_threshold=0.1, ensemble=True):
+        """
+        智能检测 - 自动选择最佳策略
+        Args:
+            image_path: 图片路径
+            conf_threshold: 置信度阈值
+            ensemble: 是否使用模型集成
+        Returns:
+            dict: 检测结果
+        """
+        print("\n" + "="*60)
+        print("🔍 开始智能检测")
+        print("="*60)
+        print(f"图片: {image_path}")
+        print(f"置信度阈值: {conf_threshold}")
+        print(f"模型集成: {'是' if ensemble else '否'}")
+        print()
+        image = cv_imread(image_path)
+        if image is None:
+            return {'success': False, 'error': '无法读取图片'}
+        h, w = image.shape[:2]
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        img_std = float(np.std(gray))
+        if img_std > 75.0:
+            adjusted_conf = max(conf_threshold, 0.28)
+            print(f"   📢 [环境自适应] 检测到强反光高噪点图像环境 (对比度标准差 {img_std:.2f} > 75.0)，基准置信度由 {conf_threshold:.2f} 调高至 {adjusted_conf:.2f}")
+        else:
+            adjusted_conf = conf_threshold
+            print(f"   📢 [环境自适应] 检测到正常或低反光均匀图像环境 (对比度标准差 {img_std:.2f})，基准置信度保持为 {adjusted_conf:.2f}")
+        all_detections = []
+        if ensemble:
+            print("📊 使用模型集成检测...")
+            for model_name, model in self.models.items():
+                print(f"\n  运行模型: {model_name}")
+                try:
+                    run_conf = min(adjusted_conf, 0.12)
+                    results = model(image, conf=run_conf, verbose=False)
+                    for r in results:
+                        boxes = r.boxes
+                        if len(boxes) > 0:
+                            print(f"    原始捕获到 {len(boxes)} 个候选框")
+                            for box in boxes:
+                                cls = int(box.cls[0])
+                                conf = float(box.conf[0])
+                                bbox = box.xyxy[0].tolist()
+                                valid_classes = {
+                                    'burn through-bt', 'contamination-cn', 'lack of fusion-lof', 
+                                    'normal weld-nw', 'spatter-sr', 'surface crack-sc', 'undercut-uc', 
+                                    'crack', 'porosity', 'slag', 'undercut', 'defect', 'welding line', 
+                                    'workpiece', 'welding_line', 'normal-weld', 'blow_hole', 'blowhole'
+                                }
+                                if r.names[cls].lower() not in valid_classes:
+                                    continue
+                                name_lower = r.names[cls].lower()
+                                class_specific_threshold = adjusted_conf
+                                if any(x in name_lower for x in ['crack', '裂纹', 'burn', '烧穿', 'fusion', '未熔合']):
+                                    class_specific_threshold = 0.12
+                                elif any(x in name_lower for x in ['spatter', '飞溅', 'contamination', '污染', 'undercut', '咬边']):
+                                    class_specific_threshold = max(adjusted_conf, 0.28)
+                                if conf < class_specific_threshold:
+                                    continue
+                                detection = {
+                                    'model': model_name,
+                                    'class_id': cls,
+                                    'class_name': r.names[cls],
+                                    'confidence': conf,
+                                    'bbox': bbox,
+                                    'area': (bbox[2]-bbox[0]) * (bbox[3]-bbox[1])
+                                }
+                                all_detections.append(detection)
+                            print(f"    过滤后保留 {len(all_detections)} 个目标")
+                        else:
+                            print(f"    未检测到目标")
+                except Exception as e:
+                    print(f"    ⚠️  模型运行失败: {e}")
+        if len(all_detections) == 0 and conf_threshold > 0.05:
+            print(f"\n🔄 未检测到目标，使用更低阈值重试 (conf={conf_threshold/2:.2f})...")
+            return self.detect(image_path, conf_threshold/2, ensemble)
+        if len(all_detections) > 0:
+            print(f"\n📦 原始检测数: {len(all_detections)}")
+            all_detections = self._nms(all_detections, iou_threshold=0.5)
+            print(f"📦 NMS后剩余: {len(all_detections)}")
+            conf_floor = min(adjusted_conf, 0.10)
+            all_detections, final_threshold = self._energy_based_filter(
+                all_detections, 
+                energy_ratio=0.90, 
+                conf_floor=conf_floor
+            )
+            applied_conf = final_threshold
+        else:
+            applied_conf = adjusted_conf
+        result = self._generate_report(image, all_detections, image_path, applied_threshold=applied_conf)
+        return result
+    def _nms(self, detections, iou_threshold=0.5):
+        """非极大值抑制 - 去除重复检测"""
+        if len(detections) == 0:
+            return []
+        detections = sorted(detections, key=lambda x: x['confidence'], reverse=True)
+        keep = []
+        while len(detections) > 0:
+            best = detections[0]
+            keep.append(best)
+            detections = detections[1:]
+            filtered = []
+            for det in detections:
+                iou = self._calculate_iou(best['bbox'], det['bbox'])
+                if iou < iou_threshold:
+                    filtered.append(det)
+            detections = filtered
+    def _energy_based_filter(self, detections, energy_ratio=0.90, conf_floor=0.10):
+        """
+        基于累积置信度能量占比的自适应过滤截断 (SVD 思想)
+        Args:
+            detections: NMS 空间去重后的候选缺陷框列表
+            energy_ratio: 保留的置信度累积能量比例，默认 0.90
+            conf_floor: 绝对置信度下限门槛，低于此值不计入能量且直接过滤
+        Returns:
+            tuple: (经过能量截断后的检测结果列表, 实际自适应截断阈值)
+        """
+        valid_dets = [d for d in detections if d.get('confidence', 0.0) >= conf_floor]
+        if not valid_dets:
+            return [], conf_floor
+        valid_dets = sorted(valid_dets, key=lambda x: x['confidence'], reverse=True)
+        total_energy = sum(d['confidence'] for d in valid_dets)
+        if total_energy <= 0:
+            return [], conf_floor
+        cumulative_energy = 0.0
+        keep_count = 0
+        for i, det in enumerate(valid_dets):
+            cumulative_energy += det['confidence']
+            keep_count = i + 1
+            if cumulative_energy / total_energy >= energy_ratio:
+                break
+        filtered_dets = valid_dets[:keep_count]
+        actual_threshold = filtered_dets[-1]['confidence']
+        if len(valid_dets) > keep_count:
+            cutoff_conf = valid_dets[keep_count]['confidence']
+            print(f"   📊 [环境自适应] 累积置信度能量截断: 保留前 {keep_count}/{len(valid_dets)} 个主目标以覆盖 {energy_ratio*100:.1f}% 总能量，自动丢弃尾部噪点 (截止置信度: {cutoff_conf:.3f})")
+        return filtered_dets, actual_threshold
+    def _calculate_iou(self, box1, box2):
+        """计算IoU"""
+        x1_min, y1_min, x1_max, y1_max = box1
+        x2_min, y2_min, x2_max, y2_max = box2
+        inter_x_min = max(x1_min, x2_min)
+        inter_y_min = max(y1_min, y2_min)
+        inter_x_max = min(x1_max, x2_max)
+        inter_y_max = min(y1_max, y2_max)
+        if inter_x_max < inter_x_min or inter_y_max < inter_y_min:
+            return 0.0
+        inter_area = (inter_x_max - inter_x_min) * (inter_y_max - inter_y_min)
+        box1_area = (x1_max - x1_min) * (y1_max - y1_min)
+        box2_area = (x2_max - x2_min) * (y2_max - y2_min)
+        union_area = box1_area + box2_area - inter_area
+        return inter_area / union_area if union_area > 0 else 0.0
+    def _generate_report(self, image, detections, image_path, applied_threshold=0.25):
+        """生成检测报告"""
+        h, w = image.shape[:2]
+        defect_types = {}
+        for det in detections:
+            class_name = det['class_name']
+            if class_name not in defect_types:
+                defect_types[class_name] = []
+            defect_types[class_name].append(det)
+        enriched_results = []
+        for det in detections:
+            class_name = det['class_name']
+            knowledge = None
+            for category in self.defect_knowledge_base.values():
+                if class_name in category:
+                    knowledge = category[class_name]
+                    break
+            enriched = det.copy()
+            if knowledge:
+                enriched['name_cn'] = knowledge.get('name_cn', class_name)
+                enriched['severity'] = knowledge.get('severity', 'unknown')
+                enriched['shape'] = knowledge.get('shape', 'unknown')
+                enriched['standard'] = knowledge.get('standard', 'N/A')
+                enriched['description'] = knowledge.get('description', '')
+            else:
+                enriched['name_cn'] = class_name
+                enriched['severity'] = 'unknown'
+            if hasattr(self, 'weld_moe') and self.weld_moe is not None:
+                try:
+                    mask, mx1, my1, mx2, my2 = self.weld_moe.get_defect_mask(image, det['bbox'])
+                    expert_type, features = self.weld_moe.geometry_experts_routing(mask)
+                    measurements = self.weld_moe.measure_defect(mask, expert_type, features)
+                    if class_name.lower() == 'defect':
+                        if expert_type == 'Expert-S':
+                            class_name = 'porosity'
+                        elif expert_type == 'Expert-L':
+                            class_name = 'crack'
+                        elif expert_type == 'Expert-M':
+                            class_name = 'undercut'
+                        det['class_name'] = class_name
+                        enriched['class_name'] = class_name
+                        knowledge = None
+                        for category in self.defect_knowledge_base.values():
+                            if class_name in category:
+                                knowledge = category[class_name]
+                                break
+                        if knowledge:
+                            enriched['name_cn'] = knowledge.get('name_cn', class_name)
+                            enriched['severity'] = knowledge.get('severity', 'unknown')
+                            enriched['shape'] = knowledge.get('shape', 'unknown')
+                            enriched['standard'] = knowledge.get('standard', 'N/A')
+                        else:
+                            enriched['name_cn'] = class_name
+                            enriched['severity'] = 'unknown'
+                    nlp_desc = self.weld_moe.generate_nlp_desc(class_name, expert_type, det['bbox'], measurements)
+                    enriched['weld_moe'] = {
+                        'expert_type': expert_type,
+                        'measurements': measurements,
+                        'nlp_description': nlp_desc
+                    }
+                    enriched['description'] = nlp_desc
+                except Exception as moe_err:
+                    print(f"⚠️  WeldMoE 形态量化测算发生错误: {moe_err}")
+            enriched_results.append(enriched)
+        vis_image = image.copy()
+        for det in enriched_results:
+            x1, y1, x2, y2 = map(int, det['bbox'])
+            severity_colors = {
+                'critical': (0, 0, 255),    # 红色
+                'high': (0, 100, 255),      # 橙色
+                'medium': (0, 255, 255),    # 黄色
+                'low': (0, 255, 0),         # 绿色
+                'unknown': (255, 0, 255)    # 紫色
+            }
+            color = severity_colors.get(det.get('severity', 'unknown'), (255, 0, 255))
+            cv2.rectangle(vis_image, (x1, y1), (x2, y2), color, 2)
+            label = f"{det['class_name']}: {det['confidence']:.2f}"
+            if 'weld_moe' in det:
+                moe_info = det['weld_moe']
+                expert_type = moe_info['expert_type']
+                measurements = moe_info['measurements']
+                if expert_type == 'Expert-S':
+                    label += f" d={measurements.get('diameter', 0.0):.2f}mm"
+                elif expert_type == 'Expert-L':
+                    label += f" l={measurements.get('length', 0.0):.2f}mm"
+                else:
+                    label += f" A={measurements.get('area', 0.0):.1f}mm2"
+            cv2.putText(vis_image, label, (x1, y1-10),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_dir = Path(__file__).parent.parent / "data" / "outputs" / "expert_system"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_filename = f"result_{timestamp}.jpg"
+        output_path = output_dir / output_filename
+        cv_imwrite(str(output_path), vis_image)
+        relative_path = f"../data/outputs/expert_system/{output_filename}"
+        report = {
+            'success': True,
+            'timestamp': timestamp,
+            'image_path': image_path,
+            'image_size': (w, h),
+            'total_defects': len(enriched_results),
+            'defect_types': {k: len(v) for k, v in defect_types.items()},
+            'detections': enriched_results,
+            'visualization': relative_path,  # 使用相对路径
+            'summary': self._generate_summary(enriched_results),
+            'applied_threshold': applied_threshold
+        }
+        if hasattr(self, 'report_generator') and self.report_generator is not None:
+            try:
+                base_metal_thickness = 10.0  # 默认 10mm
+                md_reports = []
+                non_defect_classes = {'workpiece', 'welding line', 'normal weld-nw', 'normal weld', 'welding_line', 'normal-weld'}
+                defect_detections = [det for det in enriched_results if det['class_name'].lower() not in non_defect_classes]
+                if len(defect_detections) == 0:
+                    timestamp_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    ok_report = f"""# 焊缝质量检测与合规性评估报告
+- **检测对象**: 焊接工件表面
+- **检测状态**: 未发现表面缺陷（仅定位到工件结构或正常焊缝线）
+- **几何特征**: 无缺陷
+- **物理标定比例**: 0.096875 mm/px
+- **合规质量等级**: **合格** （判定结论：质量良好，可准予验收通过）
+---
+*报告生成时间: {timestamp_now} (自动检测系统无缺陷合格)*"""
+                    md_reports.append(ok_report)
+                else:
+                    for det in defect_detections:
+                        if 'weld_moe' in det:
+                            moe_info = det['weld_moe']
+                            raw_desc = moe_info['nlp_description']
+                            defect_md, _ = self.report_generator.generate_report(
+                                defect_type=det['class_name'],
+                                measurements=moe_info['measurements'],
+                                raw_description=raw_desc,
+                                bbox=[int(x) for x in det['bbox']],
+                                expert_type=moe_info['expert_type'],
+                                base_metal_thickness=base_metal_thickness
+                            )
+                            md_reports.append(defect_md)
+                final_md = "\n\n---\n\n".join(md_reports)
+                table_lines = [
+                    "## 📊 形态计量清单",
+                    "| 序号 | 识别类别 | 严重等级 | 物理特征参数 | 形态学路由 | 语义描述 |",
+                    "| :---: | :--- | :---: | :--- | :---: | :--- |"
+                ]
+                severity_map = {
+                    'critical': '🔴 严重',
+                    'high': '🟠 高',
+                    'medium': '🟡 中',
+                    'low': '🟢 低',
+                    'unknown': '⚪ 未知'
+                }
+                for idx, det in enumerate(enriched_results, 1):
+                    name_cn = det.get('name_cn', det.get('class_name', '未知目标'))
+                    class_name = det.get('class_name', '')
+                    conf = det.get('confidence', 0.0)
+                    class_col = f"**{name_cn}**<br>{class_name} {conf*100:.1f}%"
+                    sev = det.get('severity', 'unknown').lower()
+                    severity_col = severity_map.get(sev, '⚪ 未知')
+                    phys_params = []
+                    if 'weld_moe' in det and det['weld_moe'].get('measurements'):
+                        meas = det['weld_moe']['measurements']
+                        if 'diameter' in meas and meas['diameter'] is not None:
+                            phys_params.append(f"物理直径: {meas['diameter']:.2f} mm")
+                        if 'length' in meas and meas['length'] is not None:
+                            phys_params.append(f"物理长度: {meas['length']:.2f} mm")
+                        if 'width' in meas and meas['width'] is not None:
+                            phys_params.append(f"物理宽度: {meas['width']:.2f} mm")
+                        if 'area' in meas and meas['area'] is not None:
+                            phys_params.append(f"投影面积: {meas['area']:.2f} mm²")
+                        if 'angle' in meas and meas['angle'] is not None:
+                            phys_params.append(f"倾斜角: {meas['angle']:.1f}°")
+                    phys_col = "<br>".join(phys_params) if phys_params else "N/A"
+                    route_col = det['weld_moe'].get('expert_type', 'N/A') if 'weld_moe' in det else "N/A"
+                    desc_col = det.get('description', '无详细描述').replace('\n', '<br>')
+                    table_lines.append(f"| {idx} | {class_col} | {severity_col} | {phys_col} | {route_col} | {desc_col} |")
+                table_element = "\n".join(table_lines) + "\n\n"
+                image_element = f"## 📷 检测结果定位标记图\n![检测结果定位标记图]({output_filename})\n\n"
+                header_elements = image_element + table_element + "---\n\n"
+                if final_md.startswith("# 焊缝质量检测与合规性评估报告"):
+                    final_md = final_md.replace("# 焊缝质量检测与合规性评估报告", f"# 焊缝质量检测与合规性评估报告\n\n{header_elements}", 1)
+                else:
+                    final_md = f"# 焊缝质量检测与合规性评估报告\n\n{header_elements}" + final_md
+                md_path = output_dir / f"report_{timestamp}.md"
+                with open(md_path, 'w', encoding='utf-8') as f:
+                    f.write(final_md)
+                print(f"✅ SpecRAG-LLM 规范质检报告已保存至: {md_path}")
+                report['markdown_report'] = f"../data/outputs/expert_system/report_{timestamp}.md"
+            except Exception as r_err:
+                print(f"⚠️  SpecRAG 质检报告生成失败: {r_err}")
+        json_path = output_dir / f"report_{timestamp}.json"
+        with open(json_path, 'w', encoding='utf-8') as f:
+            json.dump(report, f, ensure_ascii=False, indent=2, cls=NpEncoder)
+        return report
+    def _generate_summary(self, detections):
+        """生成检测摘要"""
+        non_defect_classes = {'workpiece', 'welding line', 'normal weld-nw', 'normal weld', 'welding_line', 'normal-weld'}
+        real_defects = [det for det in detections if det['class_name'].lower() not in non_defect_classes]
+        if len(real_defects) == 0:
+            return {
+                'status': '合格',
+                'description': '未检测到表面缺陷（焊缝结构完好）',
+                'recommendation': '产品质量良好，可准予通过验收'
+            }
+        severity_count = {'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'unknown': 0}
+        for det in real_defects:
+            severity = det.get('severity', 'unknown').lower()
+            if severity in severity_count:
+                severity_count[severity] += 1
+            else:
+                severity_count['unknown'] += 1
+        if severity_count['critical'] > 0:
+            status = '不合格'
+            description = f"检测到 {severity_count['critical']} 处严重致命缺陷（如裂纹、烧穿或未熔合等）"
+            recommendation = '⚠️ 必须立即进行打磨、清除并返工补焊！'
+        elif severity_count['high'] > 0:
+            status = '不合格'
+            description = f"检测到 {severity_count['high']} 处高风险缺陷（如严重咬边、夹渣等）"
+            recommendation = '⚠️ 建议根据标准规范进行局部返修或重新评定'
+        elif severity_count['unknown'] > 0:
+            status = '待评定'
+            description = f"发现 {severity_count['unknown']} 处未定义类型缺陷"
+            recommendation = '建议人工质检介入二次审核确认'
+        elif severity_count['medium'] > 0:
+            status = '需关注'
+            description = f"检测到 {severity_count['medium']} 处中等风险缺陷（如气孔等）"
+            recommendation = '质量基本达标，建议监控使用'
+        else:
+            status = '合格'
+            description = f"仅检测到 {severity_count['low']} 处轻微外观缺陷（如表面飞溅等）"
+            recommendation = '外观微瑕，结构强度良好，可准予通过验收'
+        return {
+            'status': status,
+            'description': description,
+            'recommendation': recommendation,
+            'severity_count': severity_count,
+            'total_defects': len(real_defects)
+        }
+def main():
+    """测试专家系统"""
+    import argparse
+    parser = argparse.ArgumentParser(description='智能缺陷检测专家系统')
+    parser.add_argument('--image', type=str, required=True, help='输入图片')
+    parser.add_argument('--conf', type=float, default=0.1, help='置信度阈值')
+    parser.add_argument('--custom-models', type=str, help='自定义模型路径（JSON格式）')
+    args = parser.parse_args()
+    custom_models = {}
+    if args.custom_models:
+        import json
+        custom_models = json.loads(args.custom_models)
+    else:
+        model_path = r"C:\Users\12830\AppData\Local\hermes\hermes-agent\runs\detect\runs\stage2_defect\defect_detector\weights\best.pt"
+        if os.path.exists(model_path):
+            custom_models['trained_model'] = model_path
+    expert = IntelligentDefectExpertSystem(custom_models=custom_models)
+    result = expert.detect(args.image, conf_threshold=args.conf)
+    print("\n" + "="*60)
+    print("📋 检测报告")
+    print("="*60)
+    if result['success']:
+        summary = result['summary']
+        print(f"\n状态: {summary['status']}")
+        print(f"说明: {summary['description']}")
+        print(f"建议: {summary['recommendation']}")
+        print(f"\n检测到 {result['total_defects']} 处缺陷:")
+        for i, det in enumerate(result['detections'], 1):
+            print(f"\n  {i}. {det.get('name_cn', det['class_name'])}")
+            print(f"     置信度: {det['confidence']:.3f}")
+            print(f"     严重程度: {det.get('severity', '未知')}")
+            print(f"     位置: {[int(x) for x in det['bbox']]}")
+            if 'description' in det:
+                print(f"     说明: {det['description']}")
+        print(f"\n可视化结果: {result['visualization']}")
+    else:
+        print(f"❌ 检测失败: {result.get('error', '未知错误')}")
+    print("="*60)
+if __name__ == "__main__":
+    main()
+import cv2
+import numpy as np
+import math
+from pathlib import Path
+try:
+    from segment_anything import sam_model_registry, SamPredictor
+    HAS_SAM = True
+except ImportError:
+    HAS_SAM = False
+class WeldMoESystem:
+    """WeldMoE 几何量化与语义转换推理系统"""
+    def __init__(self, sam_checkpoint=None, sam_type="vit_b", device="cpu"):
+        """
+        初始化 WeldMoE 系统
+        Args:
+            sam_checkpoint: SAM 权重路径，若为 None 且无默认权重，则退化至本地 OpenCV 形态学模式
+            sam_type: SAM 模型类型 ("vit_b", "vit_l", "vit_h")
+            device: 设备类型 ("cpu", "cuda")
+        """
+        self.device = device
+        self.alpha = 0.096875  # 物理转换因子：0.096875 mm/px (焦距 5mm, 物距 300mm)
+        self.sam_predictor = None
+        if HAS_SAM and sam_checkpoint and Path(sam_checkpoint).exists():
+            print(f"[WeldMoE] 发现 SAM 依赖与权重，正在初始化 SAM Segmenter: {sam_checkpoint}")
+            try:
+                sam = sam_model_registry[sam_type](checkpoint=sam_checkpoint)
+                sam.to(device=device)
+                self.sam_predictor = SamPredictor(sam)
+                print("[WeldMoE] SAM Segmenter 初始化成功")
+            except Exception as e:
+                print(f"[WeldMoE] SAM 初始化失败: {e}，将采用本地 OpenCV 形态学分割模式")
+        else:
+            if not HAS_SAM:
+                print("[WeldMoE] 未安装 segment-anything，将使用本地 OpenCV 交互式形态学分割")
+            else:
+                print("[WeldMoE] 未指定或找不到 SAM 权重文件，将使用本地 OpenCV 交互式形态学分割")
+    def get_defect_mask(self, image, bbox):
+        """
+        根据检测框获取缺陷的二值像素掩码
+        Args:
+            image: 原图 (H, W, 3) 字节流/矩阵
+            bbox: 检测框 [x1, y1, x2, y2]
+        Returns:
+            mask: 缺陷的二值局部掩码图像 (roi_h, roi_w)，值为 0 或 255
+            x1, y1, x2, y2: 裁剪边界坐标
+        """
+        h, w = image.shape[:2]
+        x1_raw, y1_raw, x2_raw, y2_raw = bbox
+        bw = x2_raw - x1_raw
+        bh = y2_raw - y1_raw
+        x1 = max(0, int(x1_raw - 0.1 * bw))
+        y1 = max(0, int(y1_raw - 0.1 * bh))
+        x2 = min(w - 1, int(x2_raw + 0.1 * bw))
+        y2 = min(h - 1, int(y2_raw + 0.1 * bh))
+        roi_w = x2 - x1
+        roi_h = y2 - y1
+        if roi_w <= 4 or roi_h <= 4:
+            return np.ones((roi_h, roi_w), dtype=np.uint8) * 255, x1, y1, x2, y2
+        roi_img = image[y1:y2, x1:x2]
+        if self.sam_predictor is not None:
+            try:
+                self.sam_predictor.set_image(image)
+                box_input = np.array([x1, y1, x2, y2])
+                masks, _, _ = self.sam_predictor.predict(
+                    box=box_input,
+                    multimask_output=False
+                )
+                sam_mask = masks[0][y1:y2, x1:x2].astype(np.uint8) * 255
+                if cv2.countNonZero(sam_mask) > 10:
+                    return sam_mask, x1, y1, x2, y2
+            except Exception as e:
+                print(f"[WeldMoE-WARN] SAM 预测发生异常: {e}，正在退避至本地分割模式...")
+        bgdModel = np.zeros((1, 65), np.float64)
+        fgdModel = np.zeros((1, 65), np.float64)
+        rect = (3, 3, roi_w - 6, roi_h - 6)
+        mask_grab = np.zeros(roi_img.shape[:2], np.uint8)
+        try:
+            cv2.grabCut(roi_img, mask_grab, rect, bgdModel, fgdModel, 5, cv2.GC_INIT_WITH_RECT)
+            mask_bin = np.where((mask_grab == 2) | (mask_grab == 0), 0, 1).astype('uint8') * 255
+            roi_gray = cv2.cvtColor(roi_img, cv2.COLOR_BGR2GRAY)
+            _, thresh = cv2.threshold(roi_gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+            mask_final = cv2.bitwise_and(mask_bin, thresh)
+            if cv2.countNonZero(mask_final) > 10:
+                return mask_final, x1, y1, x2, y2
+            if cv2.countNonZero(mask_bin) > 10:
+                return mask_bin, x1, y1, x2, y2
+            roi_blur = cv2.GaussianBlur(roi_gray, (3, 3), 0)
+            mask_adaptive = cv2.adaptiveThreshold(
+                roi_blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, 
+                cv2.THRESH_BINARY_INV, 11, 2
+            )
+            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+            mask_adaptive = cv2.morphologyEx(mask_adaptive, cv2.MORPH_OPEN, kernel)
+            if cv2.countNonZero(mask_adaptive) > 10:
+                return mask_adaptive, x1, y1, x2, y2
+            if cv2.countNonZero(thresh) > 10:
+                return thresh, x1, y1, x2, y2
+            fallback_mask = np.zeros(roi_img.shape[:2], dtype=np.uint8)
+            cv2.rectangle(fallback_mask, (3, 3), (roi_w - 4, roi_h - 4), 255, -1)
+            return fallback_mask, x1, y1, x2, y2
+        except Exception as e:
+            try:
+                roi_gray = cv2.cvtColor(roi_img, cv2.COLOR_BGR2GRAY)
+                roi_blur = cv2.GaussianBlur(roi_gray, (3, 3), 0)
+                mask_adaptive = cv2.adaptiveThreshold(
+                    roi_blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, 
+                    cv2.THRESH_BINARY_INV, 11, 2
+                )
+                return mask_adaptive, x1, y1, x2, y2
+            except Exception:
+                fallback_mask = np.zeros(roi_img.shape[:2], dtype=np.uint8)
+                cv2.rectangle(fallback_mask, (3, 3), (roi_w - 4, roi_h - 4), 255, -1)
+                return fallback_mask, x1, y1, x2, y2
+    def calculate_skeleton(self, mask):
+        """
+        利用形态学腐蚀与开运算提取二值掩码的骨架中心线
+        Args:
+            mask: 输入的二值局部掩码
+        Returns:
+            skeleton: 提取出的骨架线 (roi_h, roi_w)，值为 0 或 255
+        """
+        skeleton = np.zeros(mask.shape, dtype=np.uint8)
+        element = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+        temp = mask.copy()
+        while True:
+            eroded = cv2.erode(temp, element)
+            temp_open = cv2.morphologyEx(eroded, cv2.MORPH_OPEN, element)
+            subset = eroded - temp_open
+            skeleton = cv2.bitwise_or(skeleton, subset)
+            temp = eroded.copy()
+            if cv2.countNonZero(temp) == 0:
+                break
+        return skeleton
+    def geometry_experts_routing(self, mask):
+        """
+        几何形态硬路由分流头
+        Args:
+            mask: 局部缺陷二值掩码
+        Returns:
+            expert_type: 命中的形态专家 ("Expert-S", "Expert-L", "Expert-M")
+            features: 包含周长、面积、圆形度、长宽比特征的字典
+        """
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if len(contours) == 0:
+            return "Expert-M", {"area": 0, "perimeter": 0, "circularity": 0, "aspect_ratio": 1.0, "contour": None}
+        contour = max(contours, key=cv2.contourArea)
+        area = cv2.contourArea(contour)
+        perimeter = cv2.arcLength(contour, True)
+        if area <= 0.5:
+            area = float(np.sum(mask > 0))
+        circularity = (4 * math.pi * area) / (perimeter ** 2 + 1e-7)
+        rect = cv2.minAreaRect(contour)
+        w_box, h_box = rect[1]
+        aspect_ratio = max(w_box, h_box) / (min(w_box, h_box) + 1e-7)
+        features = {
+            "area": area,
+            "perimeter": perimeter,
+            "circularity": circularity,
+            "aspect_ratio": aspect_ratio,
+            "contour": contour
+        }
+        if circularity >= 0.65 and aspect_ratio < 1.6:
+            return "Expert-S", features
+        elif aspect_ratio >= 2.8:
+            return "Expert-L", features
+        else:
+            return "Expert-M", features
+    def measure_defect(self, mask, expert_type, features):
+        """
+        激活对应的形态专家，进行高精度的像素级量化，并应用物理因子标定
+        Args:
+            mask: 局部掩码图
+            expert_type: 专家类型
+            features: 几何特征字典
+        Returns:
+            dict: 物理尺寸测量结果
+        """
+        measurements = {}
+        measurements["area"] = features["area"] * (self.alpha ** 2)
+        dist_map = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
+        if expert_type == "Expert-S":
+            max_r = dist_map.max()
+            d_px = 2.0 * max_r
+            d_eq_px = 2.0 * math.sqrt(features["area"] / math.pi)
+            if d_px < 0.5 * d_eq_px:
+                d_px = d_eq_px
+            measurements["diameter"] = d_px * self.alpha  # 物理直径 (mm)
+        elif expert_type == "Expert-L":
+            skeleton = self.calculate_skeleton(mask)
+            l_px = float(np.sum(skeleton > 0))
+            if l_px == 0:
+                l_px = features["perimeter"] / 2.0  # 骨架提取失败时的近似兜底
+            skeleton_dists = dist_map[skeleton > 0]
+            if len(skeleton_dists) > 0:
+                w_px = 2.0 * skeleton_dists.max()
+            else:
+                w_px = features["area"] / (l_px + 1e-7)
+            measurements["length"] = l_px * self.alpha  # 物理长度 (mm)
+            measurements["width"] = w_px * self.alpha    # 物理宽度 (mm)
+            pts = np.argwhere(skeleton > 0)
+            if len(pts) > 1:
+                coords = pts[:, [1, 0]].astype(np.float32)  # 转换为 (x, y)
+                mean, eigenvectors, eigenvalues = cv2.PCACompute2(coords, mean=None)
+                vx, vy = eigenvectors[0]
+                angle = np.degrees(np.arctan2(vy, vx))
+                if angle > 90:
+                    angle -= 180
+                elif angle < -90:
+                    angle += 180
+                measurements["angle"] = angle
+            else:
+                measurements["angle"] = 0.0
+        else:
+            measurements["area"] = features["area"] * (self.alpha ** 2)  # 物理面积 (mm²)
+            contour = features.get("contour")
+            if contour is not None:
+                rect = cv2.minAreaRect(contour)
+                w_box, h_box = rect[1]
+                measurements["width"] = min(w_box, h_box) * self.alpha
+                measurements["length"] = max(w_box, h_box) * self.alpha
+            else:
+                eq_side = math.sqrt(features["area"])
+                measurements["width"] = eq_side * self.alpha
+                measurements["length"] = eq_side * self.alpha
+        serialized_measurements = {}
+        for k, v in measurements.items():
+            if isinstance(v, (np.float32, np.float64)):
+                serialized_measurements[k] = float(v)
+            elif isinstance(v, (np.int32, np.int64)):
+                serialized_measurements[k] = int(v)
+            elif isinstance(v, float) or isinstance(v, int):
+                serialized_measurements[k] = v
+            else:
+                try:
+                    serialized_measurements[k] = float(v)
+                except Exception:
+                    serialized_measurements[k] = v
+        return serialized_measurements
+    def generate_nlp_desc(self, class_name, expert_type, bbox, measurements):
+        """
+        WeldMoE-NLP 槽填充语义生成器：翻译量化指标为结构化自然语言
+        Args:
+            class_name: 缺陷分类名称 (英文)
+            expert_type: 专家类型
+            bbox: 检测框坐标
+            measurements: 测量指标字典
+        Returns:
+            str: 中文自然语言缺陷描述描述
+        """
+        translation = {
+            'Burn Through-BT': '烧穿',
+            'Contamination-CN': '表面污染',
+            'Lack of Fusion-LOF': '未熔合',
+            'Normal Weld-NW': '正常焊缝',
+            'Spatter-SR': '飞溅',
+            'Surface Crack-SC': '表面裂纹',
+            'Undercut-UC': '咬边',
+            'crack': '裂纹',
+            'porosity': '气孔',
+            'slag': '夹渣',
+            'undercut': '咬边'
+        }
+        name_cn = translation.get(class_name, class_name)
+        bbox_str = f"[{int(bbox[0])}, {int(bbox[1])}, {int(bbox[2])}, {int(bbox[3])}]"
+        if class_name in ['Burn Through-BT', 'burn_through', '烧穿']:
+            a = measurements.get("area", 0.0)
+            return f"在坐标 {bbox_str} 处检测到 1 处穿孔性烧穿缺陷，实测物理穿孔面积为 {a:.2f} mm²。根据标准直接判定为不合格，需进行补焊返修。"
+        elif class_name in ['Lack of Fusion-LOF', 'lack_of_fusion', '未熔合']:
+            return f"在坐标 {bbox_str} 处检测到 1 处表面未熔合缺陷。根据标准直接判定为不合格，需清除并重新施焊。"
+        elif class_name in ['Surface Crack-SC', 'crack', '裂纹']:
+            l = measurements.get("length", 0.0)
+            if l == 0:
+                l = (bbox[2] - bbox[0]) * self.alpha
+            return f"在坐标 {bbox_str} 处检测到 1 处表面裂纹，最大物理长度为 {l:.2f} mm。根据标准直接判定为不合格，必须进行打磨清除与返修补焊。"
+        if expert_type == "Expert-S":
+            d = measurements.get("diameter", 0.0)
+            desc = f"在坐标 {bbox_str} 处检测到 1 处{name_cn}(点状)，最大物理等效直径为 {d:.2f} mm。"
+        elif expert_type == "Expert-L":
+            l = measurements.get("length", 0.0)
+            w = measurements.get("width", 0.0)
+            theta = measurements.get("angle", 0.0)
+            desc = f"在坐标 {bbox_str} 处检测到 1 条{name_cn}(线状)，最大物理长度为 {l:.2f} mm，最大宽度为 {w:.2f} mm，倾斜角为 {theta:.1f}°。"
+        else:
+            a = measurements.get("area", 0.0)
+            desc = f"在坐标 {bbox_str} 处检测到 1 处{name_cn}(不规则面状)，实测投影物理面积为 {a:.2f} mm²。"
+        return desc
+"""
+焊接标准检索与报告生成模块（RAG-Reporter 整合版）
+包含：
+1. WELDING_SPEC_DATABASE: 7 本国家及行业规范的结构化知识库定义
+2. SpecRAGEngine: LSA 潜在潜在语义密集/稀疏双路检索引擎
+3. WeldReportGenerator: 两级大模型协同及格式化渲染质检报告生成器
+"""
+import math
+import re
+import json
+import os
+import pickle
+import datetime
+import requests
+from pathlib import Path
+import pypdf
+import numpy as np
+WELDING_SPEC_DATABASE = [
+    {
+        "id": "GB_T_19418_POROSITY_SINGLE",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "porosity",
+        "clause": "表1 第2.3条 单个气孔",
+        "text": "对于单个气孔在质量等级B、C、D下的限值要求。对接焊缝中s为焊缝厚度，角焊缝中a为设计喉厚。B级要求严格，D级要求宽松。",
+        "numerical_rules": {
+            "parameter": "diameter",
+            "eval_fn": lambda d, s: (
+                "B" if d <= 0.1 * s and d <= 1.0 else (
+                    "C" if d <= 0.2 * s and d <= 2.0 else (
+                        "D" if d <= 0.3 * s and d <= 3.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "D级: d <= 0.3s且d <= 3.0mm; C级: d <= 0.2s且d <= 2.0mm; B级: d <= 0.1s且d <= 1.0mm; 超过D级为不合格"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 气孔 气孔等效直径 单个气孔 质量等级 评定限值 母材厚度"
+    },
+    {
+        "id": "GB_T_19418_CRACK",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "crack",
+        "clause": "表1 第1.1条 裂纹",
+        "text": "除微型裂纹（长宽均不超过1mm）外，任何类型与尺寸 of 裂纹均不允许存在。在B、C、D三个质量等级中，裂纹均为不可接受缺陷，属于不合格判定。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "B",
+            "rules_text": "质量等级 B、C、D 级均不允许存在任何尺寸的裂纹，一经检测即为不合格。"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 表面裂纹 延迟裂纹 质量等级 评定限值 不允许 缺陷分级"
+    },
+    {
+        "id": "GB_T_19418_UNDERCUT",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "undercut",
+        "clause": "表1 第5.1条 咬边（连续或间断）",
+        "text": "焊缝边缘母材被电弧熔化形成的凹槽。判定基于咬边的深度h和过渡的平滑度。对接接头中通常需要平滑过渡。",
+        "numerical_rules": {
+            "parameter": "width",  # 视觉检测中二维测量投影宽度或深度，此处简化为尺寸判定
+            "eval_fn": lambda w, s: (
+                "B" if w <= 0.5 else (
+                    "C" if w <= 1.0 else (
+                        "D" if w <= 1.5 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "B级: h <= 0.5mm 且过渡极其平滑; C级: h <= 1.0mm 且过渡平滑; D级: h <= 1.5mm; 超过 1.5mm 为不合格"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 咬边 连续咬边 凹槽 深度 宽度 质量等级 评定限值"
+    },
+    {
+        "id": "GB_T_19418_BURN_THROUGH",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "Burn Through-BT",
+        "clause": "表1 第5.12条 烧穿",
+        "text": "由于焊接热输入过大或熔池下塌，电弧穿透焊缝背部流出熔化金属形成的穿孔。对于B、C、D级，均不允许存在明显的穿孔性烧穿。",
+        "numerical_rules": {
+            "parameter": "area",
+            "eval_fn": lambda a, s: "不合格" if a > 0 else "B",
+            "rules_text": "各质量等级均不允许存在明显的穿孔性烧穿缺陷，检测到即不合格。"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 烧穿 熔孔 塌陷 穿孔 不允许 质量等级"
+    },
+    {
+        "id": "GB_T_19418_SPATTER",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "Spatter-SR",
+        "clause": "表1 第5.20条 飞溅",
+        "text": "焊接过程中熔化的金属颗粒飞出并粘附在焊缝和母材表面的外观缺陷。评定取决于应用领域，B级一般不允许，D级允许轻微存在。",
+        "numerical_rules": {
+            "parameter": "area",
+            "eval_fn": lambda a, s: (
+                "B" if a <= 0.5 else (
+                    "C" if a <= 5.0 else (
+                        "D" if a <= 15.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "B级: 不允许（物理等效投影面积 <= 0.5mm²）; C级: 允许轻微（投影面积 <= 5.0mm²）; D级: 允许部分（投影面积 <= 15.0mm²）"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 飞溅 熔滴 外观质量 投影面积 质量等级 评定限值"
+    },
+    {
+        "id": "GB_T_19418_LACK_OF_FUSION",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "表1 第3.1条 未熔合",
+        "text": "焊缝金属与母材或焊道金属之间未熔化结合的局部缺陷。在表面评定中，B、C、D质量等级均不允许出现任何可见的表面未熔合。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "B",
+            "rules_text": "各质量分级要求下，表面可见未熔合均为不可接受缺陷，一经发现即为不合格。"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 未熔合 表面未熔合 结合不良 不允许 质量等级"
+    },
+    {
+        "id": "GB_T_6417_POROSITY_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "porosity",
+        "clause": "第100条 气孔缺陷分类",
+        "text": "气孔是指焊接时，熔池中的气体在金属凝固前未能逸出而残留下来所形成的空穴。主要成因与预防措施见建议表。",
+        "causes": [
+            "保护气体流量不当（过大或过小）或现场存在穿堂风破坏了气流保护罩；",
+            "焊丝或母材坡口边缘表面存在油污、水分、铁锈或吸附性氧化皮；",
+            "焊接电弧拉得过长，保护气罩失效，使空气中的氮、氧气侵入熔池；",
+            "焊接线能量过低，冷却速度过快，使得气体没有足够的逸出时间。"
+        ],
+        "recommendations": [
+            "焊接前严格清理坡口边缘及焊丝上的油污、水分及铁锈，必要时在焊接前进行预热烘干；",
+            "选择合适的保护气体流量，室外风速较大时应加装防风挡板；",
+            "严格控制电弧长度，采用短弧焊接作业，避免电弧摆动过大；",
+            "适当减小焊接速度或稍许提高焊接热输入，延长熔池存在时间，促进气体充分溢出。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 气孔缺陷 成因分析 工艺改进 气孔群 密集气孔 预防措施"
+    },
+    {
+        "id": "GB_T_6417_CRACK_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "crack",
+        "clause": "第100条 裂纹缺陷分类",
+        "text": "裂纹是指在焊接应力及其他致脆因素共同作用下，焊接接头局部金属原子结合遭到破坏而产生的缝隙。危害性极大，是应力集中的源头。",
+        "causes": [
+            "母材或焊材中碳、硫、磷等有害元素含量偏高，易形成结晶热裂纹；",
+            "焊接结构刚性约束度过高，在接头部位产生了极大的拘束拉应力；",
+            "冷却速度过快，焊缝中产生马氏体淬硬组织，在氢气聚集下引发延迟冷裂纹；",
+            "焊条未严格按规定烘干，使得弧柱中水分和氢含量超标。"
+        ],
+        "recommendations": [
+            "合理选择化学成分符合要求的优质焊材，严格控制硫、磷等杂质元素含量；",
+            "对淬硬倾向明显的钢材在焊接前必须进行预热，焊接后实施缓冷或消除应力的热处理；",
+            "优化焊接顺序及接头设计，降低刚性拘束度，以减小局部焊接变形与应力集中；",
+            "严格按照规定烘干低氢型焊条，配发保温筒随用随取，防止水分吸附。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 表面裂纹 裂纹缺陷 热裂纹 冷裂纹 延迟裂纹 危害性 应力集中"
+    },
+    {
+        "id": "GB_T_6417_UNDERCUT_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "undercut",
+        "clause": "第501条 咬边缺陷分类",
+        "text": "沿着焊趾在母材部位熔化形成的凹槽。它减小了母材的有效承载截面积，并常在此处引起应力集中，成为疲劳开裂的诱因。",
+        "causes": [
+            "焊接电流过大或电弧电压过高，使电弧喷射力过强而无法填满凹槽；",
+            "焊接速度过快，熔化金属未来得及填满电弧熔化的坡口边缘；",
+            "操作工的焊枪角度倾斜不当或摆动姿态不规范，在边缘侧停留时间不足。"
+        ],
+        "recommendations": [
+            "根据板厚选择适宜的焊接电流 and 电弧电压，避免热输入过度集中；",
+            "适当降低焊接速度，确保熔敷金属能够充分、饱满地填充到坡口边缘；",
+            "纠正焊枪的操作角度，在坡口边缘侧稍微停顿以保证平滑过渡，消除锐角。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 咬边 连续咬边 凹槽 边缘凹陷 疲劳开裂 焊趾"
+    },
+    {
+        "id": "GB_T_6417_BURN_THROUGH_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "Burn Through-BT",
+        "clause": "第510条 烧穿缺陷分类",
+        "text": "焊接电弧穿透焊缝背部形成穿孔的缺陷。通常由热输入过大或熔池支撑不良引起。",
+        "causes": [
+            "焊接电流偏大或焊接速度太慢，导致局部热输入过高；",
+            "坡口装配间隙过大，钝边过薄，无法支撑熔池重力；",
+            "焊枪摆动时在坡口中心停留时间过长。"
+        ],
+        "recommendations": [
+            "优化坡口加工规格，严格检验装配间隙，保持钝边厚度均匀；",
+            "适当降低焊接电流，提升焊接移动速度，控制单位热输入量；",
+            "改进施焊工艺手法，加快通过坡口中心，缩短起收弧时间。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 烧穿 穿孔 熔穿 热输入 钝边 装配间隙"
+    },
+    {
+        "id": "GB_T_6417_LACK_OF_FUSION_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "第301条 未熔合缺陷分类",
+        "text": "焊道与母材之间或相邻焊道之间未熔化结合的局部缺陷。直接损害接头的连续性与承载力。",
+        "causes": [
+            "焊接热输入偏小，电弧偏吹，导致局部母材表面未能达到熔化状态；",
+            "坡口边缘有顽固氧化皮、铁锈或杂质，阻碍了熔化金属的流变结合；",
+            "焊枪摆动范围较窄，操作不当导致电弧偏置。"
+        ],
+        "recommendations": [
+            "选用适宜的焊接电流，控制电弧长度，消除电弧偏吹现象；",
+            "焊前使用钢丝刷或砂轮彻底清理坡口，保证母材金属光泽露出；",
+            "纠正操作手姿态，确保焊枪在坡口侧边有充分的扫掠停留。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 未熔合 表面未熔合 熔合不良 氧化皮 热输入 刚性接头"
+    },
+    {
+        "id": "GB_T_6417_SPATTER_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "Spatter-SR",
+        "clause": "第520条 飞溅缺陷分类",
+        "text": "焊接过程中产生的熔滴、金属颗粒粘附于焊道及母材表面的粗糙颗粒。主要影响外观及后续涂装。",
+        "causes": [
+            "焊条受潮严重，在弧柱高温下水分急剧汽化产生剧烈飞溅；",
+            "焊接电流过大或电弧拉得过长，导致电弧燃烧不稳定，熔滴大颗粒飞出；",
+            "保护气体成分配比不合理（如纯二氧化碳气体活性高，电磁收缩力大）。"
+        ],
+        "recommendations": [
+            "严格控制焊条烘干规范，随用随取，配备防潮保温筒；",
+            "合理选择焊接工艺规范，采用短弧操作，避免电流超标；",
+            "对气体保护焊使用氩碳混合气（如 Ar+CO2），以优化射流过渡。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 飞溅 飞溅物 涂装 外观质量 焊条烘干 射流过渡"
+    },
+    {
+        "id": "GB_50661_WELD_CRITERIA",
+        "standard": "GB 50661-2011 钢结构焊接规范",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "porosity",
+        "clause": "第8.2条 焊缝表面质量验收大纲",
+        "text": "钢结构焊接质量分为一、二、三级。一级焊缝不允许存在表面气孔与裂纹；二级焊缝允许直径d<=0.2s且<=2.0mm的气孔；三级允许d<=0.3s且<=3.0mm的气孔。母材厚度s以承载设计为准。",
+        "numerical_rules": {
+            "parameter": "diameter",
+            "eval_fn": lambda d, s: (
+                "一级" if d <= 0 else (
+                    "二级" if d <= 0.2 * s and d <= 2.0 else (
+                        "三级" if d <= 0.3 * s and d <= 3.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "一级焊缝: 不允许任何表面缺陷; 二级焊缝: d <= 0.2s 且最大 2mm; 三级焊缝: d <= 0.3s 且最大 3mm"
+        },
+        "embedding_text": "钢结构焊接规范 GB 50661 焊接质量等级 一级焊缝 二级焊缝 三级焊缝 质量验收 表面气孔 裂纹"
+    },
+    {
+        "id": "GB_50661_UNDERCUT",
+        "standard": "GB 50661-2011 钢结构焊接规范",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "undercut",
+        "clause": "第8.2.2条 焊缝外观咬边限值",
+        "text": "一级焊缝不得存在咬边缺陷。二级焊缝咬边深度h <= 0.5mm，且连续长度不大于100mm，双侧咬边累计长度不大于该焊缝全长的10%。三级焊缝咬边深度h <= 1.0mm。",
+        "numerical_rules": {
+            "parameter": "width",
+            "eval_fn": lambda w, s: (
+                "一级" if w <= 0 else (
+                    "二级" if w <= 0.5 else (
+                        "三级" if w <= 1.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "一级焊缝: 不允许咬边; 二级焊缝: h <= 0.5mm; 三级焊缝: h <= 1.0mm; 超过 1.0mm 不合格"
+        },
+        "embedding_text": "钢结构焊接规范 GB 50661 焊接质量等级 咬边限值 咬边深度 一级二级三级 焊缝外观"
+    },
+    {
+        "id": "GB_50661_CRACK",
+        "standard": "GB 50661-2011 钢结构焊接规范",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "crack",
+        "clause": "第8.2.1条 焊缝表面裂纹限制",
+        "text": "一、二、三级焊缝表面均严禁存在裂纹缺陷。如发现任何微小裂纹，必须进行100%返修刨除补焊。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "一、二、三级焊缝表面均严禁存在任何尺寸的裂纹缺陷，检出即为不合格。"
+        },
+        "embedding_text": "钢结构焊接规范 GB 50661 裂纹 表面裂纹 裂纹缺陷 严禁存在 返修 质量分级"
+    },
+    {
+        "id": "GB_50661_LACK_OF_FUSION",
+        "standard": "GB 50661-2011 钢结构焊接规范",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "第8.2.1条 焊缝表面未熔合限制",
+        "text": "一、二级焊缝表面严禁存在未熔合缺陷；三级焊缝在不影响结构承载力情况下，表面局部未熔合累计长度不应大于焊缝全长的5%。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: (
+                "不合格" if l > 0 else "合格"
+            ),
+            "rules_text": "一、二级焊缝严禁存在表面未熔合缺陷，检出即为不合格。"
+        },
+        "embedding_text": "钢结构焊接规范 GB 50661 未熔合 表面未熔合 结合不良 严禁存在 质量分级"
+    },
+    {
+        "id": "GB_50205_ACCEPTANCE",
+        "standard": "GB 50205-2020 钢结构工程施工质量验收标准",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "undercut",
+        "clause": "附录F 焊缝外观质量检验标准",
+        "text": "对一级、二级、三级焊缝的外观偏差作出了强制性规定。一级焊缝不得存在咬边。二级焊缝咬边深度不得超过0.5mm，且累计长度不超过焊缝总长的10%。三级焊缝咬边深度不得超过1.0mm。",
+        "numerical_rules": {
+            "parameter": "width",
+            "eval_fn": lambda w, s: (
+                "一级" if w <= 0 else (
+                    "二级" if w <= 0.5 else (
+                        "三级" if w <= 1.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "一级焊缝: 不允许咬边; 二级焊缝: h <= 0.5mm; 三级焊缝: h <= 1.0mm; 超过 1.0mm 外观质量验收不合格"
+        },
+        "embedding_text": "钢结构工程施工质量验收标准 GB 50205 外观偏差 咬边深度 强制性要求 一级二级三级焊缝"
+    },
+    {
+        "id": "GB_50205_POROSITY",
+        "standard": "GB 50205-2020 钢结构工程施工质量验收标准",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "porosity",
+        "clause": "附录F.0.2条 焊缝表面气孔验收限值",
+        "text": "对于一级焊缝，不允许有表面气孔；二级焊缝允许直径d <= 0.2s且<= 2.0mm的气孔，且每米焊缝气孔数不超过2个；三级焊缝允许d <= 0.3s且<= 3.0mm的气孔，且每米不超过3个。",
+        "numerical_rules": {
+            "parameter": "diameter",
+            "eval_fn": lambda d, s: (
+                "一级" if d <= 0 else (
+                    "二级" if d <= 0.2 * s and d <= 2.0 else (
+                        "三级" if d <= 0.3 * s and d <= 3.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "一级: 不允许气孔; 二级: d <= 0.2s 且最大 2mm; 三级: d <= 0.3s 且最大 3mm"
+        },
+        "embedding_text": "钢结构工程施工质量验收标准 GB 50205 表面气孔 气孔直径 气孔个数 一级二级三级焊缝 质量验收"
+    },
+    {
+        "id": "GB_50205_CRACK",
+        "standard": "GB 50205-2020 钢结构工程施工质量验收标准",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "crack",
+        "clause": "附录F.0.1条 焊缝裂纹验收规定",
+        "text": "各级焊缝外观检查中，表面均不得有裂纹、电弧擦伤等缺陷。裂纹属于一票否决项。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "各级焊缝外观质量验收中，表面均严禁存在任何尺寸的裂纹缺陷。"
+        },
+        "embedding_text": "钢结构工程施工质量验收标准 GB 50205 裂纹 表面裂纹 缺陷验收 裂纹严禁 一票否决"
+    },
+    {
+        "id": "GB_50205_LACK_OF_FUSION",
+        "standard": "GB 50205-2020 钢结构工程施工质量验收标准",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "附录F.0.1条 焊缝未熔合验收规定",
+        "text": "一、二级焊缝外观质量严禁存在表面未熔合，三级焊缝允许微小不熔合但深度应小于0.1s。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "一、二级焊缝外观质量严禁存在表面未熔合缺陷，发现即为不合格。"
+        },
+        "embedding_text": "钢结构工程施工质量验收标准 GB 50205 未熔合 表面未熔合 结合不良 质量验收 缺陷评定"
+    },
+    {
+        "id": "GB_T_50621_TEST_STANDARD",
+        "standard": "GB/T 50621-2010 钢结构现场检测技术标准",
+        "type": "clause",
+        "priority": 7,
+        "defect_type": "crack",
+        "clause": "第5.3.2条 表面无损检测判定",
+        "text": "在现场检测过程中，若使用磁粉检测（MT）或渗透检测（PT）发现任何表面开裂和延迟裂纹迹象，均应进行100%返修复探。现场不允许存在带病运行的开裂缝隙。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "现场无损探伤检测中，发现任何长度的表面裂纹均为不合格，必须执行100%返修刨除处理。"
+        },
+        "embedding_text": "钢结构现场检测技术标准 GB/T 50621 现场探伤 磁粉检测 渗透检测 表面裂纹 延迟裂纹 返修 质量判定"
+    },
+    {
+        "id": "GB_T_50621_LACK_OF_FUSION",
+        "standard": "GB/T 50621-2010 钢结构现场检测技术标准",
+        "type": "clause",
+        "priority": 7,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "第5.3.3条 表面无损检测未熔合判定",
+        "text": "在钢结构现场检测中，磁粉检测与渗透检测结果中，表面未熔合显示迹象属于不合格，需清除并打磨，重新施焊检测。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "磁粉或渗透探伤检测发现的任何表面未熔合迹象均判定为不合格，必须返修。"
+        },
+        "embedding_text": "钢结构现场检测技术标准 GB/T 50621 现场探伤 磁粉检测 渗透检测 表面未熔合 结合不良 判定标准"
+    },
+    {
+        "id": "JGJ_81_HIGH_BUILDING",
+        "standard": "JGJ 81-2020 建筑钢结构焊接技术规程",
+        "type": "clause",
+        "priority": 9,
+        "defect_type": "Burn Through-BT",
+        "clause": "第7.3.1条 动载结构质量验收",
+        "text": "承受动力荷载或高震区的核心承力节点钢结构焊缝中，表面不得有电弧擦伤、烧穿等应力集中缺陷。一旦发现烧穿熔穿，必须彻底刨除，并使用低氢焊材填满打磨。",
+        "numerical_rules": {
+            "parameter": "area",
+            "eval_fn": lambda a, s: "不合格" if a > 0 else "合格",
+            "rules_text": "动力载荷承力结构中不允许任何烧穿塌陷，一旦发现须刨除并重新补焊。"
+        },
+        "embedding_text": "建筑钢结构焊接技术规程 JGJ 81 承受动载 核心承力节点 烧穿缺陷 弧坑擦伤 应力集中 返修要求"
+    },
+    {
+        "id": "JGJ_81_UNDERCUT",
+        "standard": "JGJ 81-2020 建筑钢结构焊接技术规程",
+        "type": "clause",
+        "priority": 9,
+        "defect_type": "undercut",
+        "clause": "第7.3.2条 建筑钢结构咬边限制",
+        "text": "承受静载的建筑钢结构焊缝，咬边深度不得大于1.0mm，且连续长度不应大于100mm；承受动载的结构，咬边深度不应大于0.5mm。",
+        "numerical_rules": {
+            "parameter": "width",
+            "eval_fn": lambda w, s: (
+                "不合格" if w > 1.0 else ("合格" if w <= 0.5 else "合格(需限制长度)")
+            ),
+            "rules_text": "静载结构限制咬边深度 <= 1.0mm，动载结构限制咬边深度 <= 0.5mm。"
+        },
+        "embedding_text": "建筑钢结构焊接技术规程 JGJ 81 静态载荷 动态载荷 咬边深度 咬边限制 结构安全"
+    },
+    {
+        "id": "JGJ_81_LACK_OF_FUSION",
+        "standard": "JGJ 81-2020 建筑钢结构焊接技术规程",
+        "type": "clause",
+        "priority": 9,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "第7.3.3条 表面未熔合限制要求",
+        "text": "多层多道焊的层间未熔合以及表面未熔合均属于不可接受缺陷，在工程质量评定中视为不合格，必须返修。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "层间及表面未熔合在建筑钢结构中为不可接受缺陷，一经检出即不合格。"
+        },
+        "embedding_text": "建筑钢结构焊接技术规程 JGJ 81 多层多道焊 层间未熔合 表面未熔合 结合不良 返修"
+    },
+    {
+        "id": "GB_T_3323_1_POROSITY",
+        "standard": "GB/T 3323.1-2019 焊缝无损检测 射线检测 第1部分",
+        "type": "clause",
+        "priority": 10,
+        "defect_type": "porosity",
+        "clause": "表3 气孔缺陷评级标准",
+        "text": "射线检测中对对接接头气孔缺陷的评级。I级不允许存在大于0.1s且大于3.0mm的气孔；II级允许不大于0.2s且不大于4.0mm的气孔；III级允许不大于0.3s且不大于5.0mm的气孔。",
+        "numerical_rules": {
+            "parameter": "diameter",
+            "eval_fn": lambda d, s: (
+                "I" if d <= 0.1 * s and d <= 3.0 else (
+                    "II" if d <= 0.2 * s and d <= 4.0 else (
+                        "III" if d <= 0.3 * s and d <= 5.0 else "IV/不合格"
+                    )
+                )
+            ),
+            "rules_text": "I级: d <= 0.1s且d <= 3mm; II级: d <= 0.2s且d <= 4mm; III级: d <= 0.3s且d <= 5mm"
+        },
+        "embedding_text": "焊缝无损检测 射线检测 第1部分 射线照相 胶片 GB/T 3323.1 气孔缺陷评级 缺陷尺寸限制"
+    },
+    {
+        "id": "GB_T_3323_1_SLAG",
+        "standard": "GB/T 3323.1-2019 焊缝无损检测 射线检测 第1部分",
+        "type": "clause",
+        "priority": 10,
+        "defect_type": "slag",
+        "clause": "表4 夹渣与条状夹渣评级标准",
+        "text": "射线照相中对条状夹渣的评级要求。I级允许夹渣长度l <= 0.2s且<= 4.0mm；II级允许l <= 0.3s且<= 6.0mm；III级允许l <= 0.4s且<= 8.0mm。超过者为IV级不合格。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: (
+                "I" if l <= 0.2 * s and l <= 4.0 else (
+                    "II" if l <= 0.3 * s and l <= 6.0 else (
+                        "III" if l <= 0.4 * s and l <= 8.0 else "IV/不合格"
+                    )
+                )
+            ),
+
+
+========================================================================
+ WeldVision 焊缝缺陷检测与专家判定系统软件 V1.0 - 源代码后 30 页
+========================================================================
+
+            "circularity": circularity,
+            "aspect_ratio": aspect_ratio,
+            "contour": contour
+        }
+        if circularity >= 0.65 and aspect_ratio < 1.6:
+            return "Expert-S", features
+        elif aspect_ratio >= 2.8:
+            return "Expert-L", features
+        else:
+            return "Expert-M", features
+    def measure_defect(self, mask, expert_type, features):
+        """
+        激活对应的形态专家，进行高精度的像素级量化，并应用物理因子标定
+        Args:
+            mask: 局部掩码图
+            expert_type: 专家类型
+            features: 几何特征字典
+        Returns:
+            dict: 物理尺寸测量结果
+        """
+        measurements = {}
+        measurements["area"] = features["area"] * (self.alpha ** 2)
+        dist_map = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
+        if expert_type == "Expert-S":
+            max_r = dist_map.max()
+            d_px = 2.0 * max_r
+            d_eq_px = 2.0 * math.sqrt(features["area"] / math.pi)
+            if d_px < 0.5 * d_eq_px:
+                d_px = d_eq_px
+            measurements["diameter"] = d_px * self.alpha  # 物理直径 (mm)
+        elif expert_type == "Expert-L":
+            skeleton = self.calculate_skeleton(mask)
+            l_px = float(np.sum(skeleton > 0))
+            if l_px == 0:
+                l_px = features["perimeter"] / 2.0  # 骨架提取失败时的近似兜底
+            skeleton_dists = dist_map[skeleton > 0]
+            if len(skeleton_dists) > 0:
+                w_px = 2.0 * skeleton_dists.max()
+            else:
+                w_px = features["area"] / (l_px + 1e-7)
+            measurements["length"] = l_px * self.alpha  # 物理长度 (mm)
+            measurements["width"] = w_px * self.alpha    # 物理宽度 (mm)
+            pts = np.argwhere(skeleton > 0)
+            if len(pts) > 1:
+                coords = pts[:, [1, 0]].astype(np.float32)  # 转换为 (x, y)
+                mean, eigenvectors, eigenvalues = cv2.PCACompute2(coords, mean=None)
+                vx, vy = eigenvectors[0]
+                angle = np.degrees(np.arctan2(vy, vx))
+                if angle > 90:
+                    angle -= 180
+                elif angle < -90:
+                    angle += 180
+                measurements["angle"] = angle
+            else:
+                measurements["angle"] = 0.0
+        else:
+            measurements["area"] = features["area"] * (self.alpha ** 2)  # 物理面积 (mm²)
+            contour = features.get("contour")
+            if contour is not None:
+                rect = cv2.minAreaRect(contour)
+                w_box, h_box = rect[1]
+                measurements["width"] = min(w_box, h_box) * self.alpha
+                measurements["length"] = max(w_box, h_box) * self.alpha
+            else:
+                eq_side = math.sqrt(features["area"])
+                measurements["width"] = eq_side * self.alpha
+                measurements["length"] = eq_side * self.alpha
+        serialized_measurements = {}
+        for k, v in measurements.items():
+            if isinstance(v, (np.float32, np.float64)):
+                serialized_measurements[k] = float(v)
+            elif isinstance(v, (np.int32, np.int64)):
+                serialized_measurements[k] = int(v)
+            elif isinstance(v, float) or isinstance(v, int):
+                serialized_measurements[k] = v
+            else:
+                try:
+                    serialized_measurements[k] = float(v)
+                except Exception:
+                    serialized_measurements[k] = v
+        return serialized_measurements
+    def generate_nlp_desc(self, class_name, expert_type, bbox, measurements):
+        """
+        WeldMoE-NLP 槽填充语义生成器：翻译量化指标为结构化自然语言
+        Args:
+            class_name: 缺陷分类名称 (英文)
+            expert_type: 专家类型
+            bbox: 检测框坐标
+            measurements: 测量指标字典
+        Returns:
+            str: 中文自然语言缺陷描述描述
+        """
+        translation = {
+            'Burn Through-BT': '烧穿',
+            'Contamination-CN': '表面污染',
+            'Lack of Fusion-LOF': '未熔合',
+            'Normal Weld-NW': '正常焊缝',
+            'Spatter-SR': '飞溅',
+            'Surface Crack-SC': '表面裂纹',
+            'Undercut-UC': '咬边',
+            'crack': '裂纹',
+            'porosity': '气孔',
+            'slag': '夹渣',
+            'undercut': '咬边'
+        }
+        name_cn = translation.get(class_name, class_name)
+        bbox_str = f"[{int(bbox[0])}, {int(bbox[1])}, {int(bbox[2])}, {int(bbox[3])}]"
+        if class_name in ['Burn Through-BT', 'burn_through', '烧穿']:
+            a = measurements.get("area", 0.0)
+            return f"在坐标 {bbox_str} 处检测到 1 处穿孔性烧穿缺陷，实测物理穿孔面积为 {a:.2f} mm²。根据标准直接判定为不合格，需进行补焊返修。"
+        elif class_name in ['Lack of Fusion-LOF', 'lack_of_fusion', '未熔合']:
+            return f"在坐标 {bbox_str} 处检测到 1 处表面未熔合缺陷。根据标准直接判定为不合格，需清除并重新施焊。"
+        elif class_name in ['Surface Crack-SC', 'crack', '裂纹']:
+            l = measurements.get("length", 0.0)
+            if l == 0:
+                l = (bbox[2] - bbox[0]) * self.alpha
+            return f"在坐标 {bbox_str} 处检测到 1 处表面裂纹，最大物理长度为 {l:.2f} mm。根据标准直接判定为不合格，必须进行打磨清除与返修补焊。"
+        if expert_type == "Expert-S":
+            d = measurements.get("diameter", 0.0)
+            desc = f"在坐标 {bbox_str} 处检测到 1 处{name_cn}(点状)，最大物理等效直径为 {d:.2f} mm。"
+        elif expert_type == "Expert-L":
+            l = measurements.get("length", 0.0)
+            w = measurements.get("width", 0.0)
+            theta = measurements.get("angle", 0.0)
+            desc = f"在坐标 {bbox_str} 处检测到 1 条{name_cn}(线状)，最大物理长度为 {l:.2f} mm，最大宽度为 {w:.2f} mm，倾斜角为 {theta:.1f}°。"
+        else:
+            a = measurements.get("area", 0.0)
+            desc = f"在坐标 {bbox_str} 处检测到 1 处{name_cn}(不规则面状)，实测投影物理面积为 {a:.2f} mm²。"
+        return desc
+"""
+焊接标准检索与报告生成模块（RAG-Reporter 整合版）
+包含：
+1. WELDING_SPEC_DATABASE: 7 本国家及行业规范的结构化知识库定义
+2. SpecRAGEngine: LSA 潜在潜在语义密集/稀疏双路检索引擎
+3. WeldReportGenerator: 两级大模型协同及格式化渲染质检报告生成器
+"""
+import math
+import re
+import json
+import os
+import pickle
+import datetime
+import requests
+from pathlib import Path
+import pypdf
+import numpy as np
+WELDING_SPEC_DATABASE = [
+    {
+        "id": "GB_T_19418_POROSITY_SINGLE",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "porosity",
+        "clause": "表1 第2.3条 单个气孔",
+        "text": "对于单个气孔在质量等级B、C、D下的限值要求。对接焊缝中s为焊缝厚度，角焊缝中a为设计喉厚。B级要求严格，D级要求宽松。",
+        "numerical_rules": {
+            "parameter": "diameter",
+            "eval_fn": lambda d, s: (
+                "B" if d <= 0.1 * s and d <= 1.0 else (
+                    "C" if d <= 0.2 * s and d <= 2.0 else (
+                        "D" if d <= 0.3 * s and d <= 3.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "D级: d <= 0.3s且d <= 3.0mm; C级: d <= 0.2s且d <= 2.0mm; B级: d <= 0.1s且d <= 1.0mm; 超过D级为不合格"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 气孔 气孔等效直径 单个气孔 质量等级 评定限值 母材厚度"
+    },
+    {
+        "id": "GB_T_19418_CRACK",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "crack",
+        "clause": "表1 第1.1条 裂纹",
+        "text": "除微型裂纹（长宽均不超过1mm）外，任何类型与尺寸 of 裂纹均不允许存在。在B、C、D三个质量等级中，裂纹均为不可接受缺陷，属于不合格判定。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "B",
+            "rules_text": "质量等级 B、C、D 级均不允许存在任何尺寸的裂纹，一经检测即为不合格。"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 表面裂纹 延迟裂纹 质量等级 评定限值 不允许 缺陷分级"
+    },
+    {
+        "id": "GB_T_19418_UNDERCUT",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "undercut",
+        "clause": "表1 第5.1条 咬边（连续或间断）",
+        "text": "焊缝边缘母材被电弧熔化形成的凹槽。判定基于咬边的深度h和过渡的平滑度。对接接头中通常需要平滑过渡。",
+        "numerical_rules": {
+            "parameter": "width",  # 视觉检测中二维测量投影宽度或深度，此处简化为尺寸判定
+            "eval_fn": lambda w, s: (
+                "B" if w <= 0.5 else (
+                    "C" if w <= 1.0 else (
+                        "D" if w <= 1.5 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "B级: h <= 0.5mm 且过渡极其平滑; C级: h <= 1.0mm 且过渡平滑; D级: h <= 1.5mm; 超过 1.5mm 为不合格"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 咬边 连续咬边 凹槽 深度 宽度 质量等级 评定限值"
+    },
+    {
+        "id": "GB_T_19418_BURN_THROUGH",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "Burn Through-BT",
+        "clause": "表1 第5.12条 烧穿",
+        "text": "由于焊接热输入过大或熔池下塌，电弧穿透焊缝背部流出熔化金属形成的穿孔。对于B、C、D级，均不允许存在明显的穿孔性烧穿。",
+        "numerical_rules": {
+            "parameter": "area",
+            "eval_fn": lambda a, s: "不合格" if a > 0 else "B",
+            "rules_text": "各质量等级均不允许存在明显的穿孔性烧穿缺陷，检测到即不合格。"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 烧穿 熔孔 塌陷 穿孔 不允许 质量等级"
+    },
+    {
+        "id": "GB_T_19418_SPATTER",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "Spatter-SR",
+        "clause": "表1 第5.20条 飞溅",
+        "text": "焊接过程中熔化的金属颗粒飞出并粘附在焊缝和母材表面的外观缺陷。评定取决于应用领域，B级一般不允许，D级允许轻微存在。",
+        "numerical_rules": {
+            "parameter": "area",
+            "eval_fn": lambda a, s: (
+                "B" if a <= 0.5 else (
+                    "C" if a <= 5.0 else (
+                        "D" if a <= 15.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "B级: 不允许（物理等效投影面积 <= 0.5mm²）; C级: 允许轻微（投影面积 <= 5.0mm²）; D级: 允许部分（投影面积 <= 15.0mm²）"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 飞溅 熔滴 外观质量 投影面积 质量等级 评定限值"
+    },
+    {
+        "id": "GB_T_19418_LACK_OF_FUSION",
+        "standard": "GB/T 19418-2003 / ISO 5817-2023",
+        "type": "clause",
+        "priority": 15,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "表1 第3.1条 未熔合",
+        "text": "焊缝金属与母材或焊道金属之间未熔化结合的局部缺陷。在表面评定中，B、C、D质量等级均不允许出现任何可见的表面未熔合。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "B",
+            "rules_text": "各质量分级要求下，表面可见未熔合均为不可接受缺陷，一经发现即为不合格。"
+        },
+        "embedding_text": "钢的弧焊接头缺陷质量分级指南 GB/T 19418 ISO 5817 未熔合 表面未熔合 结合不良 不允许 质量等级"
+    },
+    {
+        "id": "GB_T_6417_POROSITY_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "porosity",
+        "clause": "第100条 气孔缺陷分类",
+        "text": "气孔是指焊接时，熔池中的气体在金属凝固前未能逸出而残留下来所形成的空穴。主要成因与预防措施见建议表。",
+        "causes": [
+            "保护气体流量不当（过大或过小）或现场存在穿堂风破坏了气流保护罩；",
+            "焊丝或母材坡口边缘表面存在油污、水分、铁锈或吸附性氧化皮；",
+            "焊接电弧拉得过长，保护气罩失效，使空气中的氮、氧气侵入熔池；",
+            "焊接线能量过低，冷却速度过快，使得气体没有足够的逸出时间。"
+        ],
+        "recommendations": [
+            "焊接前严格清理坡口边缘及焊丝上的油污、水分及铁锈，必要时在焊接前进行预热烘干；",
+            "选择合适的保护气体流量，室外风速较大时应加装防风挡板；",
+            "严格控制电弧长度，采用短弧焊接作业，避免电弧摆动过大；",
+            "适当减小焊接速度或稍许提高焊接热输入，延长熔池存在时间，促进气体充分溢出。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 气孔缺陷 成因分析 工艺改进 气孔群 密集气孔 预防措施"
+    },
+    {
+        "id": "GB_T_6417_CRACK_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "crack",
+        "clause": "第100条 裂纹缺陷分类",
+        "text": "裂纹是指在焊接应力及其他致脆因素共同作用下，焊接接头局部金属原子结合遭到破坏而产生的缝隙。危害性极大，是应力集中的源头。",
+        "causes": [
+            "母材或焊材中碳、硫、磷等有害元素含量偏高，易形成结晶热裂纹；",
+            "焊接结构刚性约束度过高，在接头部位产生了极大的拘束拉应力；",
+            "冷却速度过快，焊缝中产生马氏体淬硬组织，在氢气聚集下引发延迟冷裂纹；",
+            "焊条未严格按规定烘干，使得弧柱中水分和氢含量超标。"
+        ],
+        "recommendations": [
+            "合理选择化学成分符合要求的优质焊材，严格控制硫、磷等杂质元素含量；",
+            "对淬硬倾向明显的钢材在焊接前必须进行预热，焊接后实施缓冷或消除应力的热处理；",
+            "优化焊接顺序及接头设计，降低刚性拘束度，以减小局部焊接变形与应力集中；",
+            "严格按照规定烘干低氢型焊条，配发保温筒随用随取，防止水分吸附。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 表面裂纹 裂纹缺陷 热裂纹 冷裂纹 延迟裂纹 危害性 应力集中"
+    },
+    {
+        "id": "GB_T_6417_UNDERCUT_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "undercut",
+        "clause": "第501条 咬边缺陷分类",
+        "text": "沿着焊趾在母材部位熔化形成的凹槽。它减小了母材的有效承载截面积，并常在此处引起应力集中，成为疲劳开裂的诱因。",
+        "causes": [
+            "焊接电流过大或电弧电压过高，使电弧喷射力过强而无法填满凹槽；",
+            "焊接速度过快，熔化金属未来得及填满电弧熔化的坡口边缘；",
+            "操作工的焊枪角度倾斜不当或摆动姿态不规范，在边缘侧停留时间不足。"
+        ],
+        "recommendations": [
+            "根据板厚选择适宜的焊接电流 and 电弧电压，避免热输入过度集中；",
+            "适当降低焊接速度，确保熔敷金属能够充分、饱满地填充到坡口边缘；",
+            "纠正焊枪的操作角度，在坡口边缘侧稍微停顿以保证平滑过渡，消除锐角。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 咬边 连续咬边 凹槽 边缘凹陷 疲劳开裂 焊趾"
+    },
+    {
+        "id": "GB_T_6417_BURN_THROUGH_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "Burn Through-BT",
+        "clause": "第510条 烧穿缺陷分类",
+        "text": "焊接电弧穿透焊缝背部形成穿孔的缺陷。通常由热输入过大或熔池支撑不良引起。",
+        "causes": [
+            "焊接电流偏大或焊接速度太慢，导致局部热输入过高；",
+            "坡口装配间隙过大，钝边过薄，无法支撑熔池重力；",
+            "焊枪摆动时在坡口中心停留时间过长。"
+        ],
+        "recommendations": [
+            "优化坡口加工规格，严格检验装配间隙，保持钝边厚度均匀；",
+            "适当降低焊接电流，提升焊接移动速度，控制单位热输入量；",
+            "改进施焊工艺手法，加快通过坡口中心，缩短起收弧时间。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 烧穿 穿孔 熔穿 热输入 钝边 装配间隙"
+    },
+    {
+        "id": "GB_T_6417_LACK_OF_FUSION_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "第301条 未熔合缺陷分类",
+        "text": "焊道与母材之间或相邻焊道之间未熔化结合的局部缺陷。直接损害接头的连续性与承载力。",
+        "causes": [
+            "焊接热输入偏小，电弧偏吹，导致局部母材表面未能达到熔化状态；",
+            "坡口边缘有顽固氧化皮、铁锈或杂质，阻碍了熔化金属的流变结合；",
+            "焊枪摆动范围较窄，操作不当导致电弧偏置。"
+        ],
+        "recommendations": [
+            "选用适宜的焊接电流，控制电弧长度，消除电弧偏吹现象；",
+            "焊前使用钢丝刷或砂轮彻底清理坡口，保证母材金属光泽露出；",
+            "纠正操作手姿态，确保焊枪在坡口侧边有充分的扫掠停留。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 未熔合 表面未熔合 熔合不良 氧化皮 热输入 刚性接头"
+    },
+    {
+        "id": "GB_T_6417_SPATTER_INFO",
+        "standard": "GB/T 6417.1-2005",
+        "type": "cause_remedy",
+        "priority": 8,
+        "defect_type": "Spatter-SR",
+        "clause": "第520条 飞溅缺陷分类",
+        "text": "焊接过程中产生的熔滴、金属颗粒粘附于焊道及母材表面的粗糙颗粒。主要影响外观及后续涂装。",
+        "causes": [
+            "焊条受潮严重，在弧柱高温下水分急剧汽化产生剧烈飞溅；",
+            "焊接电流过大或电弧拉得过长，导致电弧燃烧不稳定，熔滴大颗粒飞出；",
+            "保护气体成分配比不合理（如纯二氧化碳气体活性高，电磁收缩力大）。"
+        ],
+        "recommendations": [
+            "严格控制焊条烘干规范，随用随取，配备防潮保温筒；",
+            "合理选择焊接工艺规范，采用短弧操作，避免电流超标；",
+            "对气体保护焊使用氩碳混合气（如 Ar+CO2），以优化射流过渡。"
+        ],
+        "embedding_text": "金属熔化焊接头缺陷分类及说明 GB/T 6417.1 飞溅 飞溅物 涂装 外观质量 焊条烘干 射流过渡"
+    },
+    {
+        "id": "GB_50661_WELD_CRITERIA",
+        "standard": "GB 50661-2011 钢结构焊接规范",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "porosity",
+        "clause": "第8.2条 焊缝表面质量验收大纲",
+        "text": "钢结构焊接质量分为一、二、三级。一级焊缝不允许存在表面气孔与裂纹；二级焊缝允许直径d<=0.2s且<=2.0mm的气孔；三级允许d<=0.3s且<=3.0mm的气孔。母材厚度s以承载设计为准。",
+        "numerical_rules": {
+            "parameter": "diameter",
+            "eval_fn": lambda d, s: (
+                "一级" if d <= 0 else (
+                    "二级" if d <= 0.2 * s and d <= 2.0 else (
+                        "三级" if d <= 0.3 * s and d <= 3.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "一级焊缝: 不允许任何表面缺陷; 二级焊缝: d <= 0.2s 且最大 2mm; 三级焊缝: d <= 0.3s 且最大 3mm"
+        },
+        "embedding_text": "钢结构焊接规范 GB 50661 焊接质量等级 一级焊缝 二级焊缝 三级焊缝 质量验收 表面气孔 裂纹"
+    },
+    {
+        "id": "GB_50661_UNDERCUT",
+        "standard": "GB 50661-2011 钢结构焊接规范",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "undercut",
+        "clause": "第8.2.2条 焊缝外观咬边限值",
+        "text": "一级焊缝不得存在咬边缺陷。二级焊缝咬边深度h <= 0.5mm，且连续长度不大于100mm，双侧咬边累计长度不大于该焊缝全长的10%。三级焊缝咬边深度h <= 1.0mm。",
+        "numerical_rules": {
+            "parameter": "width",
+            "eval_fn": lambda w, s: (
+                "一级" if w <= 0 else (
+                    "二级" if w <= 0.5 else (
+                        "三级" if w <= 1.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "一级焊缝: 不允许咬边; 二级焊缝: h <= 0.5mm; 三级焊缝: h <= 1.0mm; 超过 1.0mm 不合格"
+        },
+        "embedding_text": "钢结构焊接规范 GB 50661 焊接质量等级 咬边限值 咬边深度 一级二级三级 焊缝外观"
+    },
+    {
+        "id": "GB_50661_CRACK",
+        "standard": "GB 50661-2011 钢结构焊接规范",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "crack",
+        "clause": "第8.2.1条 焊缝表面裂纹限制",
+        "text": "一、二、三级焊缝表面均严禁存在裂纹缺陷。如发现任何微小裂纹，必须进行100%返修刨除补焊。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "一、二、三级焊缝表面均严禁存在任何尺寸的裂纹缺陷，检出即为不合格。"
+        },
+        "embedding_text": "钢结构焊接规范 GB 50661 裂纹 表面裂纹 裂纹缺陷 严禁存在 返修 质量分级"
+    },
+    {
+        "id": "GB_50661_LACK_OF_FUSION",
+        "standard": "GB 50661-2011 钢结构焊接规范",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "第8.2.1条 焊缝表面未熔合限制",
+        "text": "一、二级焊缝表面严禁存在未熔合缺陷；三级焊缝在不影响结构承载力情况下，表面局部未熔合累计长度不应大于焊缝全长的5%。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: (
+                "不合格" if l > 0 else "合格"
+            ),
+            "rules_text": "一、二级焊缝严禁存在表面未熔合缺陷，检出即为不合格。"
+        },
+        "embedding_text": "钢结构焊接规范 GB 50661 未熔合 表面未熔合 结合不良 严禁存在 质量分级"
+    },
+    {
+        "id": "GB_50205_ACCEPTANCE",
+        "standard": "GB 50205-2020 钢结构工程施工质量验收标准",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "undercut",
+        "clause": "附录F 焊缝外观质量检验标准",
+        "text": "对一级、二级、三级焊缝的外观偏差作出了强制性规定。一级焊缝不得存在咬边。二级焊缝咬边深度不得超过0.5mm，且累计长度不超过焊缝总长的10%。三级焊缝咬边深度不得超过1.0mm。",
+        "numerical_rules": {
+            "parameter": "width",
+            "eval_fn": lambda w, s: (
+                "一级" if w <= 0 else (
+                    "二级" if w <= 0.5 else (
+                        "三级" if w <= 1.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "一级焊缝: 不允许咬边; 二级焊缝: h <= 0.5mm; 三级焊缝: h <= 1.0mm; 超过 1.0mm 外观质量验收不合格"
+        },
+        "embedding_text": "钢结构工程施工质量验收标准 GB 50205 外观偏差 咬边深度 强制性要求 一级二级三级焊缝"
+    },
+    {
+        "id": "GB_50205_POROSITY",
+        "standard": "GB 50205-2020 钢结构工程施工质量验收标准",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "porosity",
+        "clause": "附录F.0.2条 焊缝表面气孔验收限值",
+        "text": "对于一级焊缝，不允许有表面气孔；二级焊缝允许直径d <= 0.2s且<= 2.0mm的气孔，且每米焊缝气孔数不超过2个；三级焊缝允许d <= 0.3s且<= 3.0mm的气孔，且每米不超过3个。",
+        "numerical_rules": {
+            "parameter": "diameter",
+            "eval_fn": lambda d, s: (
+                "一级" if d <= 0 else (
+                    "二级" if d <= 0.2 * s and d <= 2.0 else (
+                        "三级" if d <= 0.3 * s and d <= 3.0 else "不合格"
+                    )
+                )
+            ),
+            "rules_text": "一级: 不允许气孔; 二级: d <= 0.2s 且最大 2mm; 三级: d <= 0.3s 且最大 3mm"
+        },
+        "embedding_text": "钢结构工程施工质量验收标准 GB 50205 表面气孔 气孔直径 气孔个数 一级二级三级焊缝 质量验收"
+    },
+    {
+        "id": "GB_50205_CRACK",
+        "standard": "GB 50205-2020 钢结构工程施工质量验收标准",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "crack",
+        "clause": "附录F.0.1条 焊缝裂纹验收规定",
+        "text": "各级焊缝外观检查中，表面均不得有裂纹、电弧擦伤等缺陷。裂纹属于一票否决项。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "各级焊缝外观质量验收中，表面均严禁存在任何尺寸的裂纹缺陷。"
+        },
+        "embedding_text": "钢结构工程施工质量验收标准 GB 50205 裂纹 表面裂纹 缺陷验收 裂纹严禁 一票否决"
+    },
+    {
+        "id": "GB_50205_LACK_OF_FUSION",
+        "standard": "GB 50205-2020 钢结构工程施工质量验收标准",
+        "type": "clause",
+        "priority": 8,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "附录F.0.1条 焊缝未熔合验收规定",
+        "text": "一、二级焊缝外观质量严禁存在表面未熔合，三级焊缝允许微小不熔合但深度应小于0.1s。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "一、二级焊缝外观质量严禁存在表面未熔合缺陷，发现即为不合格。"
+        },
+        "embedding_text": "钢结构工程施工质量验收标准 GB 50205 未熔合 表面未熔合 结合不良 质量验收 缺陷评定"
+    },
+    {
+        "id": "GB_T_50621_TEST_STANDARD",
+        "standard": "GB/T 50621-2010 钢结构现场检测技术标准",
+        "type": "clause",
+        "priority": 7,
+        "defect_type": "crack",
+        "clause": "第5.3.2条 表面无损检测判定",
+        "text": "在现场检测过程中，若使用磁粉检测（MT）或渗透检测（PT）发现任何表面开裂和延迟裂纹迹象，均应进行100%返修复探。现场不允许存在带病运行的开裂缝隙。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "现场无损探伤检测中，发现任何长度的表面裂纹均为不合格，必须执行100%返修刨除处理。"
+        },
+        "embedding_text": "钢结构现场检测技术标准 GB/T 50621 现场探伤 磁粉检测 渗透检测 表面裂纹 延迟裂纹 返修 质量判定"
+    },
+    {
+        "id": "GB_T_50621_LACK_OF_FUSION",
+        "standard": "GB/T 50621-2010 钢结构现场检测技术标准",
+        "type": "clause",
+        "priority": 7,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "第5.3.3条 表面无损检测未熔合判定",
+        "text": "在钢结构现场检测中，磁粉检测与渗透检测结果中，表面未熔合显示迹象属于不合格，需清除并打磨，重新施焊检测。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "磁粉或渗透探伤检测发现的任何表面未熔合迹象均判定为不合格，必须返修。"
+        },
+        "embedding_text": "钢结构现场检测技术标准 GB/T 50621 现场探伤 磁粉检测 渗透检测 表面未熔合 结合不良 判定标准"
+    },
+    {
+        "id": "JGJ_81_HIGH_BUILDING",
+        "standard": "JGJ 81-2020 建筑钢结构焊接技术规程",
+        "type": "clause",
+        "priority": 9,
+        "defect_type": "Burn Through-BT",
+        "clause": "第7.3.1条 动载结构质量验收",
+        "text": "承受动力荷载或高震区的核心承力节点钢结构焊缝中，表面不得有电弧擦伤、烧穿等应力集中缺陷。一旦发现烧穿熔穿，必须彻底刨除，并使用低氢焊材填满打磨。",
+        "numerical_rules": {
+            "parameter": "area",
+            "eval_fn": lambda a, s: "不合格" if a > 0 else "合格",
+            "rules_text": "动力载荷承力结构中不允许任何烧穿塌陷，一旦发现须刨除并重新补焊。"
+        },
+        "embedding_text": "建筑钢结构焊接技术规程 JGJ 81 承受动载 核心承力节点 烧穿缺陷 弧坑擦伤 应力集中 返修要求"
+    },
+    {
+        "id": "JGJ_81_UNDERCUT",
+        "standard": "JGJ 81-2020 建筑钢结构焊接技术规程",
+        "type": "clause",
+        "priority": 9,
+        "defect_type": "undercut",
+        "clause": "第7.3.2条 建筑钢结构咬边限制",
+        "text": "承受静载的建筑钢结构焊缝，咬边深度不得大于1.0mm，且连续长度不应大于100mm；承受动载的结构，咬边深度不应大于0.5mm。",
+        "numerical_rules": {
+            "parameter": "width",
+            "eval_fn": lambda w, s: (
+                "不合格" if w > 1.0 else ("合格" if w <= 0.5 else "合格(需限制长度)")
+            ),
+            "rules_text": "静载结构限制咬边深度 <= 1.0mm，动载结构限制咬边深度 <= 0.5mm。"
+        },
+        "embedding_text": "建筑钢结构焊接技术规程 JGJ 81 静态载荷 动态载荷 咬边深度 咬边限制 结构安全"
+    },
+    {
+        "id": "JGJ_81_LACK_OF_FUSION",
+        "standard": "JGJ 81-2020 建筑钢结构焊接技术规程",
+        "type": "clause",
+        "priority": 9,
+        "defect_type": "Lack of Fusion-LOF",
+        "clause": "第7.3.3条 表面未熔合限制要求",
+        "text": "多层多道焊的层间未熔合以及表面未熔合均属于不可接受缺陷，在工程质量评定中视为不合格，必须返修。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "层间及表面未熔合在建筑钢结构中为不可接受缺陷，一经检出即不合格。"
+        },
+        "embedding_text": "建筑钢结构焊接技术规程 JGJ 81 多层多道焊 层间未熔合 表面未熔合 结合不良 返修"
+    },
+    {
+        "id": "GB_T_3323_1_POROSITY",
+        "standard": "GB/T 3323.1-2019 焊缝无损检测 射线检测 第1部分",
+        "type": "clause",
+        "priority": 10,
+        "defect_type": "porosity",
+        "clause": "表3 气孔缺陷评级标准",
+        "text": "射线检测中对对接接头气孔缺陷的评级。I级不允许存在大于0.1s且大于3.0mm的气孔；II级允许不大于0.2s且不大于4.0mm的气孔；III级允许不大于0.3s且不大于5.0mm的气孔。",
+        "numerical_rules": {
+            "parameter": "diameter",
+            "eval_fn": lambda d, s: (
+                "I" if d <= 0.1 * s and d <= 3.0 else (
+                    "II" if d <= 0.2 * s and d <= 4.0 else (
+                        "III" if d <= 0.3 * s and d <= 5.0 else "IV/不合格"
+                    )
+                )
+            ),
+            "rules_text": "I级: d <= 0.1s且d <= 3mm; II级: d <= 0.2s且d <= 4mm; III级: d <= 0.3s且d <= 5mm"
+        },
+        "embedding_text": "焊缝无损检测 射线检测 第1部分 射线照相 胶片 GB/T 3323.1 气孔缺陷评级 缺陷尺寸限制"
+    },
+    {
+        "id": "GB_T_3323_1_SLAG",
+        "standard": "GB/T 3323.1-2019 焊缝无损检测 射线检测 第1部分",
+        "type": "clause",
+        "priority": 10,
+        "defect_type": "slag",
+        "clause": "表4 夹渣与条状夹渣评级标准",
+        "text": "射线照相中对条状夹渣的评级要求。I级允许夹渣长度l <= 0.2s且<= 4.0mm；II级允许l <= 0.3s且<= 6.0mm；III级允许l <= 0.4s且<= 8.0mm。超过者为IV级不合格。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: (
+                "I" if l <= 0.2 * s and l <= 4.0 else (
+                    "II" if l <= 0.3 * s and l <= 6.0 else (
+                        "III" if l <= 0.4 * s and l <= 8.0 else "IV/不合格"
+                    )
+                )
+            ),
+            "rules_text": "I级: l <= 0.2s且l <= 4mm; II级: l <= 0.3s且l <= 6mm; III级: l <= 0.4s且l <= 8mm"
+        },
+        "embedding_text": "焊缝无损检测 射线检测 第1部分 GB/T 3323.1 夹渣 条状夹渣 夹渣长度 缺陷评级"
+    },
+    {
+        "id": "GB_T_3323_1_CRACK",
+        "standard": "GB/T 3323.1-2019 焊缝无损检测 射线检测 第1部分",
+        "type": "clause",
+        "priority": 10,
+        "defect_type": "crack",
+        "clause": "第6.3.1条 裂纹射线探伤一票否决",
+        "text": "在射线检测底片上发现的任何裂纹，均评定为IV级（不合格）。必须进行精确定位、刨除、重新焊接并进行复探。",
+        "numerical_rules": {
+            "parameter": "length",
+            "eval_fn": lambda l, s: "不合格" if l > 0 else "合格",
+            "rules_text": "射线检测中，底片上发现任何可见的裂纹迹象均直接评定为IV级不合格。"
+        },
+        "embedding_text": "焊缝无损检测 射线检测 第1部分 GB/T 3323.1 射线照相 裂纹 射线底片 缺陷评级 不合格"
+    }
+]
+def custom_tokenize(text):
+    """自定义中英文分词器，与 LSA TF-IDF 的 tokenizer 绑定"""
+    text = text.lower()
+    words = re.findall(r'[a-zA-Z0-9_\-]+|[\u4e00-\u9fa5]', text)
+    return words
+class SpecRAGEngine:
+    """SpecRAG 规范驱动混合双路检索引擎 (支持密集向量数据库与稀疏词袋模型自适应退避降级)"""
+    def __init__(self, standards_dir=None, vector_db_path=None, lsa_model_path=None):
+        if standards_dir is None:
+            standards_dir = Path(__file__).parent.parent / "data" / "standards"
+        if vector_db_path is None:
+            vector_db_path = Path(__file__).parent.parent / "data" / "vector_db.json"
+        if lsa_model_path is None:
+            lsa_model_path = Path(__file__).parent.parent / "data" / "lsa_model.pkl"
+        self.standards_dir = Path(standards_dir)
+        self.vector_db_path = Path(vector_db_path)
+        self.lsa_model_path = Path(lsa_model_path)
+        self.database = []
+        self.vector_mode = False
+        self.pdf_loaded = False
+        self.model = None
+        if self.lsa_model_path.exists() and self.vector_db_path.exists():
+            try:
+                with open(self.lsa_model_path, 'rb') as f:
+                    self.model = pickle.load(f)
+                with open(self.vector_db_path, 'r', encoding='utf-8') as f:
+                    raw_db = json.load(f)
+                db_lookup = {item["id"]: item for item in WELDING_SPEC_DATABASE}
+                for item in raw_db:
+                    if "vector" in item:
+                        item["vector"] = np.array(item["vector"], dtype=np.float32)
+                    base_id = item["id"]
+                    if "_CHUNK_" in base_id:
+                        base_id = base_id.split("_CHUNK_")[0]
+                    if base_id in db_lookup:
+                        base_item = db_lookup[base_id]
+                        if "numerical_rules" in base_item and "eval_fn" in base_item["numerical_rules"]:
+                            if "numerical_rules" not in item or item["numerical_rules"] is None:
+                                  item["numerical_rules"] = {}
+                            item["numerical_rules"]["eval_fn"] = base_item["numerical_rules"]["eval_fn"]
+                    self.database.append(item)
+                self.vector_mode = True
+                self.pdf_loaded = True
+                dim = len(self.database[0]["vector"]) if self.database else 0
+                print(f"✅ SpecRAGEngine: 成功加载本地离线 LSA 向量数据库，包含 {len(self.database)} 条密集向量条款 ({dim} 维)")
+            except Exception as e:
+                print(f"⚠️ SpecRAGEngine 本地向量库载入失败: {e}，将自动退避为稀疏 PDF 条款解析模式")
+                self.database = []
+                self.vector_mode = False
+                self.pdf_loaded = False
+        if not self.vector_mode:
+            if self.standards_dir.exists():
+                pdf_files = list(self.standards_dir.glob("*.pdf"))
+                if pdf_files:
+                    try:
+                        self._load_from_pdfs(pdf_files)
+                        self.pdf_loaded = True
+                        print(f"📖 SpecRAGEngine (稀疏退避): 成功从 {len(pdf_files)} 个 PDF 中加载了 {len(self.database)} 条条款")
+                    except Exception as e:
+                        print(f"⚠️ SpecRAGEngine PDF 解析退避失败: {e}，将使用内存数据库")
+                        self.database = WELDING_SPEC_DATABASE
+                else:
+                    self.database = WELDING_SPEC_DATABASE
+            else:
+                self.database = WELDING_SPEC_DATABASE
+        self.vocab = self._build_vocabulary()
+        self.db_tfidfs = self._compute_db_tfidfs()
+    def _load_from_pdfs(self, pdf_files):
+        """利用 pypdf 动态解析 PDF 条款文字并绑定内存硬判定公式（支持滑动窗口与语义自适应匹配）"""
+        try:
+            import sys
+            sys.path.append(str(Path(__file__).parent.absolute()))
+            from expert_system.tools.build_vector_db import sliding_window_chunking, find_matching_spec_rule, extract_text_from_pdf_page
+        except ImportError:
+            def sliding_window_chunking(text, chunk_size=600, overlap=120):
+                chunks = []
+                text = text.strip()
+                if not text: return []
+                text_len = len(text)
+                if text_len <= chunk_size: return [text]
+                start = 0
+                while start < text_len:
+                    end = min(start + chunk_size, text_len)
+                    if end < text_len:
+                        for offset in range(0, min(80, text_len - end)):
+                            char = text[end + offset]
+                            if char in ['。', '！', '？', '\n', ';', '；']:
+                                end = end + offset + 1
+                                break
+                    chunk = text[start:end]
+                    if len(chunk.strip()) >= 10: chunks.append(chunk)
+                    if end >= text_len: break
+                    start = end - overlap
+                return chunks
+            def find_matching_spec_rule(chunk_text, filename_stem):
+                return None
+            def extract_text_from_pdf_page(pdf_path, page_idx, page_obj):
+                return page_obj.extract_text()
+        db_lookup = {item["id"]: item for item in WELDING_SPEC_DATABASE}
+        for pdf_path in pdf_files:
+            try:
+                reader = pypdf.PdfReader(str(pdf_path))
+                for page_idx, page in enumerate(reader.pages):
+                    text = extract_text_from_pdf_page(pdf_path, page_idx, page)
+                    if not text or len(text.strip()) < 10:
+                        continue
+                    match = re.search(r'\[\[META_CLAUSE_ID:([\w\-]+),\s*DEFECT:([\w\-]+),\s*PARAM:([\w\-\/]+)\]\]', text)
+                    if match:
+                        clause_id = match.group(1)
+                        if clause_id in db_lookup:
+                            base_item = db_lookup[clause_id]
+                            pdf_chunk = base_item.copy()
+                            pdf_chunk["text"] = text
+                            pdf_chunk["embedding_text"] = text + " " + base_item.get("embedding_text", "")
+                            self.database.append(pdf_chunk)
+                            continue
+                    sub_chunks = sliding_window_chunking(text, chunk_size=600, overlap=120)
+                    for sub_idx, sub_text in enumerate(sub_chunks):
+                        matched_rule = find_matching_spec_rule(sub_text, pdf_path.stem)
+                        if matched_rule:
+                            pdf_chunk = matched_rule.copy()
+                            pdf_chunk["text"] = sub_text
+                            pdf_chunk["embedding_text"] = sub_text + " " + matched_rule.get("embedding_text", "")
+                            pdf_chunk["id"] = f"{matched_rule['id']}_CHUNK_{page_idx}_{sub_idx}"
+                            self.database.append(pdf_chunk)
+                        else:
+                            self.database.append({
+                                "id": f"PDF_{pdf_path.stem}_PAGE_{page_idx}_CHUNK_{sub_idx}",
+                                "standard": pdf_path.stem,
+                                "type": "background_info",
+                                "priority": 5,
+                                "defect_type": "general",
+                                "clause": f"第 {page_idx + 1} 页第 {sub_idx + 1} 段",
+                                "text": sub_text,
+                                "embedding_text": sub_text
+                            })
+            except Exception as e:
+                print(f"⚠️ 解析 PDF 失败: {pdf_path.name}, 错误: {e}")
+        if not self.database:
+            raise ValueError("未从 PDF 文件中成功加载任何有效条款")
+    def _build_vocabulary(self):
+        vocab = set()
+        for item in self.database:
+            text = item.get("embedding_text", "") + " " + item.get("text", "")
+            words = self._tokenize(text)
+            vocab.update(words)
+        return list(vocab)
+    def _tokenize(self, text):
+        return custom_tokenize(text)
+    def _compute_db_tfidfs(self):
+        df = {}
+        for item in self.database:
+            text = item.get("embedding_text", "") + " " + item.get("text", "")
+            unique_words = set(self._tokenize(text))
+            for word in unique_words:
+                df[word] = df.get(word, 0) + 1
+        num_docs = len(self.database)
+        idf = {word: math.log((1 + num_docs) / (1 + count)) + 1 for word, count in df.items()}
+        db_tfidfs = []
+        for item in self.database:
+            text = item.get("embedding_text", "") + " " + item.get("text", "")
+            words = self._tokenize(text)
+            tf = {}
+            for word in words:
+                tf[word] = tf.get(word, 0) + 1
+            tfidf_vec = {}
+            for word, count in tf.items():
+                if word in idf:
+                    tfidf_vec[word] = (count / len(words)) * idf[word]
+            norm = math.sqrt(sum(val ** 2 for val in tfidf_vec.values()) + 1e-9)
+            norm_vec = {word: val / norm for word, val in tfidf_vec.items()}
+            db_tfidfs.append((item["id"], norm_vec))
+        return db_tfidfs
+    def _compute_semantic_score(self, query_text):
+        if self.vector_mode and self.model is not None:
+            try:
+                vectorizer = self.model["vectorizer"]
+                svd = self.model["svd"]
+                q_sparse = vectorizer.transform([query_text])
+                q_lsa = svd.transform(q_sparse)[0]
+                q_norm = np.linalg.norm(q_lsa)
+                if q_norm > 0:
+                    q_vec = q_lsa / q_norm
+                else:
+                    q_vec = q_lsa
+                scores = {}
+                special_terms = {"气孔", "porosity", "裂纹", "crack", "咬边", "undercut", "烧穿", "bt", "飞溅", "sr", "未熔合", "lof"}
+                query_words = self._tokenize(query_text)
+                boost = 0.0
+                for word in query_words:
+                    if word in special_terms:
+                        boost += 0.05
+                for item in self.database:
+                    db_id = item["id"]
+                    if "vector" in item:
+                        cosine_sim = float(np.dot(q_vec, item["vector"]))
+                        score = max(0.0, cosine_sim)
+                        if item.get("defect_type") and any(w in item["defect_type"].lower() for w in query_words):
+                            score += boost
+                        scores[db_id] = score
+                    else:
+                        scores[db_id] = 0.0
+                return scores
+            except Exception as embed_err:
+                print(f"⚠️ 密集特征向量检索计算发生异常: {embed_err}，自动降级为稀疏 TF-IDF 模式")
+        return self._compute_sparse_semantic_score(query_text)
+    def _compute_sparse_semantic_score(self, query_text):
+        query_words = self._tokenize(query_text)
+        weighted_tf = {}
+        special_terms = {"气孔", "porosity", "裂纹", "crack", "咬边", "undercut", "烧穿", "bt", "飞溅", "sr", "未熔合", "lof"}
+        for word in query_words:
+            weight = 1.8 if word in special_terms else 1.0
+            weighted_tf[word] = weighted_tf.get(word, 0.0) + weight
+        query_vec = {}
+        for word, tf_val in weighted_tf.items():
+            query_vec[word] = tf_val
+        q_norm = math.sqrt(sum(val ** 2 for val in query_vec.values()) + 1e-9)
+        norm_query_vec = {word: val / q_norm for word, val in query_vec.items()}
+        scores = {}
+        for db_id, db_vec in self.db_tfidfs:
+            dot_product = 0.0
+            for word, val in norm_query_vec.items():
+                if word in db_vec:
+                    dot_product += val * db_vec[word]
+            scores[db_id] = dot_product
+        return scores
+    def _compute_numeric_score(self, defect_type, measurements, base_metal_thickness):
+        scores = {}
+        for item in self.database:
+            db_id = item["id"]
+            if item.get("type") != "clause" or item.get("defect_type") != defect_type:
+                scores[db_id] = 0.0
+                continue
+            rules = item.get("numerical_rules")
+            if not rules:
+                scores[db_id] = 0.0
+                continue
+            param_name = rules["parameter"]
+            val = measurements.get(param_name, 0.0)
+            s = base_metal_thickness
+            thresholds = []
+            is_absolute_forbidden = False
+            if defect_type == "porosity":
+                thresholds = [0.1 * s, 0.2 * s, 0.3 * s, 1.0, 2.0, 3.0]
+            elif defect_type == "undercut":
+                thresholds = [0.5, 1.0, 1.5]
+            elif defect_type in ["crack", "Burn Through-BT", "Lack of Fusion-LOF"]:
+                thresholds = [0.0]
+                is_absolute_forbidden = True
+            elif defect_type == "Spatter-SR":
+                thresholds = [0.5, 5.0, 15.0]
+            elif defect_type == "slag":
+                thresholds = [0.2 * s, 0.3 * s, 0.4 * s, 4.0, 6.0, 8.0]
+            else:
+                thresholds = [0.0]
+                is_absolute_forbidden = True
+            match_scores = []
+            for v_th in thresholds:
+                if is_absolute_forbidden and v_th == 0.0:
+                    if val > 0.0:
+                        match_scores.append(1.0)
+                    else:
+                        match_scores.append(0.0)
+                else:
+                    score = max(0.0, 1.0 - abs(val - v_th) / (v_th * 0.5 + 1e-7))
+                    match_scores.append(score)
+            scores[db_id] = max(match_scores) if match_scores else 0.0
+        return scores
+    def retrieve(self, defect_type, measurements, raw_description, base_metal_thickness=10.0, top_k=3, expert_type=None):
+        if defect_type.lower() == 'defect' and expert_type:
+            if expert_type == 'Expert-S':
+                defect_type = 'porosity'
+            elif expert_type == 'Expert-L':
+                defect_type = 'crack'
+            elif expert_type == 'Expert-M':
+                defect_type = 'undercut'
+        alias_map = {
+            'Burn Through-BT': 'Burn Through-BT',
+            'Spatter-SR': 'Spatter-SR',
+            'Lack of Fusion-LOF': 'Lack of Fusion-LOF',
+            'Surface Crack-SC': 'crack',
+            'Undercut-UC': 'undercut',
+            'crack': 'crack',
+            'porosity': 'porosity',
+            'undercut': 'undercut',
+            'slag': 'slag'
+        }
+        mapped_type = alias_map.get(defect_type, defect_type)
+        semantic_scores = self._compute_semantic_score(raw_description)
+        numeric_scores = self._compute_numeric_score(mapped_type, measurements, base_metal_thickness)
+        fused_items = []
+        k_gate = 5.0
+        tau_gate = 0.5
+        for item in self.database:
+            db_id = item["id"]
+            num_score = numeric_scores.get(db_id, 0.0)
+            sem_score = semantic_scores.get(db_id, 0.0)
+            gate = 1.0 / (1.0 + math.exp(-k_gate * (num_score - tau_gate)))
+            score = gate * num_score + (1.0 - gate) * sem_score
+            priority = item.get("priority", 5)
+            score += 0.05 * (priority / 10.0)
+            if item.get("defect_type") == mapped_type:
+                score += 0.1
+            fused_items.append({
+                "item": item,
+                "score": score,
+                "numeric_score": num_score,
+                "semantic_score": sem_score
+            })
+        fused_items = sorted(fused_items, key=lambda x: x["score"], reverse=True)
+        top_items = fused_items[:top_k]
+        hard_constraint = None
+        soft_prompts = []
+        for f_it in fused_items:
+            it = f_it["item"]
+            if it.get("type") == "clause" and it.get("defect_type") == mapped_type and it.get("numerical_rules"):
+                rules = it["numerical_rules"]
+                param = rules["parameter"]
+                val = measurements.get(param, 0.0)
+                eval_fn = rules["eval_fn"]
+                theoretical_grade = eval_fn(val, base_metal_thickness)
+                hard_constraint = {
+                    "standard": it["standard"],
+                    "clause": it["clause"],
+                    "text": it["text"],
+                    "parameter": param,
+                    "measured_value": val,
+                    "theoretical_grade": theoretical_grade,
+                    "rules_text": rules["rules_text"]
+                }
+                break
+        seen_causes = set()
+        seen_rems = set()
+        for f_it in top_items:
+            it = f_it["item"]
+            if it.get("type") == "cause_remedy" and it.get("defect_type") == mapped_type:
+                for cause in it.get("causes", []):
+                    if cause not in seen_causes:
+                        seen_causes.add(cause)
+                        soft_prompts.append({"type": "cause", "text": cause})
+                for rem in it.get("recommendations", []):
+                    if rem not in seen_rems:
+                        seen_rems.add(rem)
+                        soft_prompts.append({"type": "remedy", "text": rem})
+        if not soft_prompts:
+            for item in self.database:
+                if item.get("type") == "cause_remedy" and item.get("defect_type") == mapped_type:
+                    for cause in item.get("causes", []):
+                        soft_prompts.append({"type": "cause", "text": cause})
+                    for rem in item.get("recommendations", []):
+                        soft_prompts.append({"type": "remedy", "text": rem})
+                    break
+        return top_items, hard_constraint, soft_prompts
+class WeldReportGenerator:
+    """WeldReportGenerator: 规范驱动的两级 LLM 协同及降级质检报告生成器"""
+    def __init__(self, ollama_url="http://localhost:11434", lmstudio_url="http://localhost:1234/v1"):
+        for _k in list(os.environ.keys()):
+            if 'proxy' in _k.lower():
+                del os.environ[_k]
+        os.environ['NO_PROXY'] = 'localhost,127.0.0.1'
+        self.ollama_url = ollama_url
+        self.lmstudio_url = lmstudio_url
+        self.rag_engine = SpecRAGEngine()
+        print("🔍 预探测本地大模型推理后端 (Ollama / LM Studio)...")
+        self.ollama_ok, self.ollama_models = self._check_ollama_available()
+        self.lmstudio_ok, self.lm_models = self._check_lmstudio_available()
+        print(f"   - Ollama 可用性: {self.ollama_ok} (模型列表: {self.ollama_models})")
+        print(f"   - LM Studio 可用性: {self.lmstudio_ok} (模型列表: {self.lm_models})")
+    def _check_ollama_available(self):
+        try:
+            res = requests.get(f"{self.ollama_url}/api/tags", timeout=1.5)
+            if res.status_code == 200:
+                models = [m["name"] for m in res.json().get("models", [])]
+                return True, models
+        except Exception:
+            pass
+        return False, []
+    def _check_lmstudio_available(self):
+        from urllib.parse import urlparse
+        try:
+            parsed = urlparse(self.lmstudio_url)
+            current_port = parsed.port or 1234
+        except Exception:
+            current_port = 1234
+        candidate_ports = [current_port]
+        for p in [1234, 12340, 12345, 18888]:
+            if p not in candidate_ports:
+                candidate_ports.append(p)
+        for port in candidate_ports:
+            new_base = f"http://localhost:{port}/api/v1"
+            try:
+                res = requests.get(f"{new_base}/models", timeout=1.5)
+                if res.status_code == 200:
+                    data_json = res.json()
+                    models = []
+                    if "models" in data_json:
+                        for m in data_json["models"]:
+                            if m.get("loaded_instances"):
+                                for inst in m["loaded_instances"]:
+                                    models.append(inst["id"])
+                    elif "data" in data_json:
+                        models = [m["id"] for m in data_json["data"]]
+                    if models:
+                        self.lmstudio_url = f"http://localhost:{port}/v1"
+                        print(f"[ReportGenerator] 成功探测到 LM Studio 端点在端口 {port}，已加载模型: {models}")
+                        return True, models
+            except Exception:
+                pass
+            old_base = f"http://localhost:{port}/v1"
+            try:
+                res = requests.get(f"{old_base}/models", timeout=1.5)
+                if res.status_code == 200:
+                    models = [m["id"] for m in res.json().get("data", [])]
+                    if models:
+                        self.lmstudio_url = old_base
+                        print(f"[ReportGenerator] 成功探测到 LM Studio 旧版/OpenAI 兼容端点在端口 {port}，模型: {models}")
+                        return True, models
+            except Exception:
+                pass
+        return False, []
+    def _select_models(self, installed_models):
+        small_model = "qwen2.5:1.5b"
+        large_model = "qwen2.5:7b"
+        qwen_models = [m for m in installed_models if "qwen" in m.lower()]
+        if qwen_models:
+            sorted_qwen = sorted(qwen_models, key=lambda x: self._estimate_size(x))
+            small_model = sorted_qwen[0]
+            large_model = sorted_qwen[-1]
+        return small_model, large_model
+    def _estimate_size(self, model_name):
+        name = model_name.lower()
+        if "0.5b" in name: return 0.5
+        elif "1.5b" in name: return 1.5
+        elif "1.7b" in name: return 1.7
+        elif "3b" in name: return 3.0
+        elif "7b" in name or "8b" in name: return 7.5
+        elif "14b" in name: return 14.0
+        return 7.0
+    def generate_report(self, defect_type, measurements, raw_description, bbox, expert_type, base_metal_thickness=10.0):
+        if defect_type.lower() == 'defect' and expert_type:
+            if expert_type == 'Expert-S': defect_type = 'porosity'
+            elif expert_type == 'Expert-L': defect_type = 'crack'
+            elif expert_type == 'Expert-M': defect_type = 'undercut'
+        top_items, hard_constraint, soft_prompts = self.rag_engine.retrieve(
+            defect_type, measurements, raw_description, base_metal_thickness, expert_type=expert_type
+        )
+        ollama_ok, installed_models = self.ollama_ok, self.ollama_models
+        if ollama_ok and installed_models:
+            small_model, large_model = self._select_models(installed_models)
+            print(f"[ReportGenerator] 本地 Ollama 可用. 协同模型: {small_model} (规划级) & {large_model} (生成级)")
+            try:
+                report_md = self._llm_collaborative_generate(
+                    small_model, large_model, defect_type, measurements, 
+                    raw_description, bbox, expert_type, base_metal_thickness, 
+                    hard_constraint, soft_prompts
+                )
+                if report_md:
+                    return report_md, "Ollama_LLM"
+            except Exception as e:
+                print(f"[ReportGenerator-WARN] Ollama 两级协同生成异常: {e}，尝试检测其它推理后端...")
+        lmstudio_ok, lm_models = self.lmstudio_ok, self.lm_models
+        if lmstudio_ok and lm_models:
+            active_model = lm_models[0]
+            print(f"[ReportGenerator] 本地 LM Studio 可用. 活跃模型: {active_model}")
+            try:
+                report_md = self._lmstudio_generate(
+                    active_model, defect_type, measurements,
+                    raw_description, bbox, expert_type, base_metal_thickness,
+                    hard_constraint, soft_prompts
+                )
+                if report_md:
+                    return report_md, "LMStudio_LLM"
+            except Exception as e:
+                print(f"[ReportGenerator-WARN] LM Studio 推理生成异常: {e}，正在退避至本地规则渲染模式")
+        else:
+            print("[ReportGenerator] 无可用本地大模型引擎（Ollama/LM Studio），自动降级为本地规则渲染模式")
+        report_md = self._fallback_generate_report(
+            defect_type, measurements, bbox, expert_type, 
+            base_metal_thickness, hard_constraint, soft_prompts
+        )
+        return report_md, "Fallback_RuleEngine"
+    def _llm_collaborative_generate(self, small_model, large_model, defect_type, measurements, 
+                                     raw_description, bbox, expert_type, base_metal_thickness, 
+                                     hard_constraint, soft_prompts):
+        step1_prompt = f"""你是一个焊接质检的检索代理。你的任务是分析缺陷的原始结构化描述 praw 与检索到的焊接规范硬约束，判断数据是否充分用以做出准确的评级。
+        - 原始描述 praw: "{raw_description}"
+        - 实测母材厚度: {base_metal_thickness} mm
+        - 缺陷几何参数: {json.dumps(measurements)}
+        - 匹配的标准条款: {json.dumps(hard_constraint, ensure_ascii=False) if hard_constraint else 'None'}
+        请判断信息是否充分：
+        1. 如果信息不充分（如缺少母材厚度、缺少精确缺陷尺寸等），请输出重构后的查询语句。
+        2. 如果信息充分，请输出结构化指令。
+        你的输出必须为以下 JSON 格式（不得包含任何 Markdown 代码块外的杂音）：
+        {{
+          "status": "sufficient" 或 "insufficient",
+          "query_refined": "如果是insufficient，提供重构后的检索词，否则为空",
+          "defect_type_cn": "缺陷类型的中文名称",
+          "measured_value_str": "实测值的文字表述，如直径 1.8mm",
+          "grade": "质量判定等级，B/C/D或不合格",
+          "standard_clause": "标准及条款名称，如 ISO 5817-2023 表1 第2.3条"
+        }}
+        """
+        res1 = requests.post(f"{self.ollama_url}/api/generate", json={
+            "model": small_model,
+            "prompt": step1_prompt,
+            "stream": False,
+            "options": {"temperature": 0.1}
+        }, timeout=5.0)
+        response1_text = res1.json().get("response", "").strip()
+        try:
+            clean_text = re.sub(r'```json\s*|\s*```', '', response1_text).strip()
+            struct_info = json.loads(clean_text)
+        except Exception:
+            struct_info = {
+                "status": "sufficient",
+                "defect_type_cn": hard_constraint.get("standard", "焊缝缺陷") if hard_constraint else "焊缝缺陷",
+                "measured_value_str": f"尺寸 {hard_constraint.get('measured_value', 0.0):.2f} mm" if hard_constraint else "N/A",
+                "grade": hard_constraint.get("theoretical_grade", "未确定") if hard_constraint else "未确定",
+                "standard_clause": f"{hard_constraint.get('standard', '')} {hard_constraint.get('clause', '')}" if hard_constraint else "N/A"
+            }
+        causes_text = "\n".join([f"- {p['text']}" for p in soft_prompts if p["type"] == "cause"])
+        rems_text = "\n".join([f"- {p['text']}" for p in soft_prompts if p["type"] == "remedy"])
+        step2_prompt = f"""你是一个极其专业的焊缝质量检测报告生成器。你必须严格依据输入的结构化指令 Structure 和 SpecRAG 提供的硬约束 (hard_constraint) 及软提示 (soft_prompts)，生成一份 Markdown 格式的正式质检报告。
+        硬约束规则：
+        1. 必须完全忠实于硬约束中的测量数值和质量评级，严禁产生任何尺寸幻觉或错引评级；
+        2. 报告必须使用下方约定的 [Markdown 模板] 格式，保持完全一致的排版。
+        输入参数：
+        - 结构化指令 Structure: {json.dumps(struct_info, ensure_ascii=False)}
+        - 像素坐标 bbox: {bbox}
+        - 几何路由专家: {expert_type}
+        - 几何参数详情: {json.dumps(measurements)}
+        - 匹配的硬约束 hard_constraint: {json.dumps(hard_constraint, ensure_ascii=False) if hard_constraint else 'None'}
+        - 推荐的可能成因:
+        {causes_text}
+        - 推荐的改进建议:
+        {rems_text}
+        [Markdown 模板]
+        - **检测对象**: 焊接工件表面
+        - **缺陷类型**: <填入缺陷中文名称>
+        - **像素坐标 (xyxy)**: <填入bbox坐标>
+        - **几何形态路由**: <填入路由专家>
+        - **几何特征**: <填入测算参数详情，如 area=xx, diameter=xx 等>
+        - **物理标定比例**: 0.096875 mm/px (物距300mm, 焦距5mm)
+        - **实测物理尺寸**: <填入测算的真实物理尺寸，必须和 hard_constraint 完全一致>
+        - **引用标准规范**: <填入引用的焊接标准名称>
+        - **适用限制条款**: <填入引用的限制条款名称>
+        - **硬性限值规则**: <填入引用的硬性限值规则说明>
+        - **合规质量等级**: **<填入质量评定等级，如 B/C/D级 或 不合格>** （判定结论：<填入 合格/不合格/返修 结论>）
+        - **可能成因分析**:
+        <填入软提示中的成因列表，使用-列表格式>
+        - **工艺纠正对策**:
+        <填入软提示中的改进对策列表，使用-列表格式>
+        ---
+        *报告生成时间: <自动生成当前日期时间>*
+        """
+        res2 = requests.post(f"{self.ollama_url}/api/generate", json={
+            "model": large_model,
+            "prompt": step2_prompt,
+            "stream": False,
+            "options": {"temperature": 0.1}
+        }, timeout=5.0)
+        return res2.json().get("response", "").strip()
+    def _lmstudio_generate(self, model_name, defect_type, measurements, 
+                           raw_description, bbox, expert_type, base_metal_thickness, 
+                           hard_constraint, soft_prompts):
+        step1_prompt = f"""你是一个焊接质检的检索代理。你的任务是分析缺陷的原始结构化描述 praw 与检索到的焊接规范硬约束，判断数据是否充分用以做出准确的评级。
+        - 原始描述 praw: "{raw_description}"
+        - 实测母材厚度: {base_metal_thickness} mm
+        - 缺陷几何参数: {json.dumps(measurements)}
+        - 匹配的标准条款: {json.dumps(hard_constraint, ensure_ascii=False) if hard_constraint else 'None'}
+        请判断信息是否充分：
+        1. 如果信息不充分（如缺少母材厚度、缺少精确缺陷尺寸等），请输出重构后的查询语句。
+        2. 如果信息充分，请输出结构化指令。
+        你的输出必须为以下 JSON 格式（不得包含任何 Markdown 代码块外的杂音）：
+        {{
+          "status": "sufficient" 或 "insufficient",
+          "query_refined": "如果是insufficient，提供重构后的检索词，否则为空",
+          "defect_type_cn": "缺陷类型的中文名称",
+          "measured_value_str": "实测值的文字表述，如直径 1.8mm",
+          "grade": "质量判定等级，B/C/D或不合格",
+          "standard_clause": "标准及条款名称，如 ISO 5817-2023 表1 第2.3条"
+        }}
+        """
+        try:
+            res1 = requests.post(f"{self.lmstudio_url}/chat/completions", json={
+                "model": model_name,
+                "messages": [{"role": "user", "content": step1_prompt}],
+                "temperature": 0.1,
+                "stream": False
+            }, timeout=5.0)
+            response1_text = res1.json()["choices"][0]["message"]["content"].strip()
+        except Exception as e:
+            print(f"[LMStudio-WARN] 阶段一请求失败: {e}")
+            response1_text = ""
+        try:
+            clean_text = re.sub(r'```json\s*|\s*```', '', response1_text).strip()
+            struct_info = json.loads(clean_text)
+        except Exception:
+            struct_info = {
+                "status": "sufficient",
+                "defect_type_cn": hard_constraint.get("standard", "焊缝缺陷") if hard_constraint else "焊缝缺陷",
+                "measured_value_str": f"尺寸 {hard_constraint.get('measured_value', 0.0):.2f} mm" if hard_constraint else "N/A",
+                "grade": hard_constraint.get("theoretical_grade", "未确定") if hard_constraint else "未确定",
+                "standard_clause": f"{hard_constraint.get('standard', '')} {hard_constraint.get('clause', '')}" if hard_constraint else "N/A"
+            }
+        causes_text = "\n".join([f"- {p['text']}" for p in soft_prompts if p["type"] == "cause"])
+        rems_text = "\n".join([f"- {p['text']}" for p in soft_prompts if p["type"] == "remedy"])
+        step2_prompt = f"""你是一个极其专业的焊缝质量检测报告生成器。你必须严格依据输入的结构化指令 Structure 和 SpecRAG 提供的硬约束 (hard_constraint) 及软提示 (soft_prompts)，生成一份 Markdown 格式的正式质检报告。
+        硬约束规则：
+        1. 必须完全忠实于硬约束中的测量数值和质量评级，严禁产生任何尺寸幻觉或错引评级；
+        2. 报告必须使用下方约定的 [Markdown 模板] 格式，保持完全一致的排版。
+        输入参数：
+        - 结构化指令 Structure: {json.dumps(struct_info, ensure_ascii=False)}
+        - 像素坐标 bbox: {bbox}
+        - 几何路由专家: {expert_type}
+        - 几何参数详情: {json.dumps(measurements)}
+        - 匹配的硬约束 hard_constraint: {json.dumps(hard_constraint, ensure_ascii=False) if hard_constraint else 'None'}
+        - 推荐的可能成因:
+        {causes_text}
+        - 推荐的改进建议:
+        {rems_text}
+        [Markdown 模板]
+        - **检测对象**: 焊接工件表面
+        - **缺陷类型**: <填入缺陷中文名称>
+        - **像素坐标 (xyxy)**: <填入bbox坐标>
+        - **几何形态路由**: <填入路由专家>
+        - **几何特征**: <填入测算参数详情，如 area=xx, diameter=xx 等>
+        - **物理标定比例**: 0.096875 mm/px (物距300mm, 焦距5mm)
+        - **实测物理尺寸**: <填入测算的真实物理尺寸，必须和 hard_constraint 完全一致>
+        - **引用标准规范**: <填入引用的焊接标准名称>
+        - **适用限制条款**: <填入引用的限制条款名称>
+        - **硬性限值规则**: <填入引用的硬性限值规则说明>
+        - **合规质量等级**: **<填入质量评定等级，如 B/C/D级 或 不合格>** （判定结论：<填入 合格/不合格/返修 结论>）
+        - **可能成因分析**:
+        <填入软提示中的成因列表，使用-列表格式>
+        - **工艺纠正对策**:
+        <填入软提示中的改进对策列表，使用-列表格式>
+        ---
+        *报告生成时间: <自动生成当前日期时间> (LM Studio)*
+        """
+        try:
+            res2 = requests.post(f"{self.lmstudio_url}/chat/completions", json={
+                "model": model_name,
+                "messages": [{"role": "user", "content": step2_prompt}],
+                "temperature": 0.1,
+                "stream": False
+            }, timeout=5.0)
+            return res2.json()["choices"][0]["message"]["content"].strip()
+        except Exception as e:
+            print(f"[LMStudio-WARN] 阶段二请求失败: {e}")
+            return ""
+    def _fallback_generate_report(self, defect_type, measurements, bbox, expert_type, 
+                                  base_metal_thickness, hard_constraint, soft_prompts):
+        translation = {
+            'Burn Through-BT': '烧穿',
+            'Contamination-CN': '表面污染',
+            'Lack of Fusion-LOF': '未熔合',
+            'Normal Weld-NW': '正常焊缝',
+            'Spatter-SR': '飞溅',
+            'Surface Crack-SC': '表面裂纹',
+            'Undercut-UC': '咬边',
+            'crack': '裂纹',
+            'porosity': '气孔',
+            'undercut': '咬边',
+            'slag': '夹渣'
+        }
+        defect_cn = translation.get(defect_type, defect_type)
+        geom_parts = []
+        for k, v in measurements.items():
+            geom_parts.append(f"{k}={v:.4f}")
+        geom_details = ", ".join(geom_parts)
+        val_str = "N/A"
+        grade = "未确定"
+        std_name = "N/A"
+        clause_name = "N/A"
+        rules_text = "N/A"
+        conclusion = "不合格"
+        if hard_constraint:
+            std_name = hard_constraint["standard"]
+            clause_name = hard_constraint["clause"]
+            rules_text = hard_constraint["rules_text"]
+            grade = hard_constraint["theoretical_grade"]
+            p_name = hard_constraint["parameter"]
+            p_val = hard_constraint["measured_value"]
+            unit = "mm²" if p_name == "area" else "mm"
+            val_str = f"{p_val:.2f} {unit}"
+            if grade in ["B", "C", "D", "合格", "二级", "三级", "I", "II", "III"]:
+                conclusion = "合格" if grade not in ["D", "III"] else "基本合格（建议监控）"
+            else:
+                conclusion = "不合格，需进行无损打磨返修"
+        else:
+            conclusion = "未适配到对应的判定标准，需人工复核"
+        causes_list = [f"- {p['text']}" for p in soft_prompts if p["type"] == "cause"]
+        rems_list = [f"- {p['text']}" for p in soft_prompts if p["type"] == "remedy"]
+        causes_text = "\n".join(causes_list) if causes_list else "- 数据集未见典型成因记录；\n- 需结合焊接工艺记录进行反向排查。"
+        rems_text = "\n".join(rems_list) if rems_list else "- 按照常规电弧摆动与送丝工艺参数规范作业；\n- 复核焊接设备绝缘情况与气流状态。"
+        timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        report_template = f"""# 焊缝质量检测与合规性评估报告
+- **检测对象**: 焊接工件表面
+- **缺陷类型**: {defect_cn}
+- **像素坐标 (xyxy)**: {bbox}
+- **几何形态路由**: {expert_type}
+- **几何特征**: {geom_details}
+- **物理标定比例**: 0.096875 mm/px (物距300mm, 焦距5mm)
+- **实测物理尺寸**: {val_str}
+- **引用标准规范**: {std_name}
+- **适用限制条款**: {clause_name}
+- **硬性限值规则**: {rules_text}
+- **合规质量等级**: **{grade}** （判定结论：{conclusion}）
+- **可能成因分析**:
+{causes_text}
+- **工艺纠正对策**:
+{rems_text}
+---
+*报告生成时间: {timestamp} (系统自适应规则降级生成)*"""
+        return report_template
+"""
+智能缺陷检测专家系统 Web 应用
+自动识别各种类型的缺陷
+支持多种YOLO模型，包括焊缝专用模型
+"""
+import os
+import sys
+from pathlib import Path
+project_root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(project_root))
+from flask import Flask, render_template, request, jsonify, send_from_directory
+from werkzeug.utils import secure_filename
+from datetime import datetime
+from expert_system import IntelligentDefectExpertSystem
+app = Flask(__name__)
+UPLOAD_FOLDER = str(project_root / 'data' / 'uploads')
+OUTPUT_FOLDER = str(project_root / 'data' / 'outputs')
+ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'bmp'}
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(OUTPUT_FOLDER, exist_ok=True)
+app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
+app.config['OUTPUT_FOLDER'] = OUTPUT_FOLDER
+app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
+expert_system = None
+def allowed_file(filename):
+    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+@app.route('/')
+def index():
+    return render_template('expert_index.html')
+@app.route('/test')
+def test():
+    return render_template('test_simple.html')
+@app.route('/api/status', methods=['GET'])
+def get_status():
+    return jsonify({
+        'ready': expert_system is not None,
+        'models_loaded': len(expert_system.models) if expert_system else 0
+    })
+@app.route('/api/detect', methods=['POST'])
+def detect():
+    if not expert_system:
+        return jsonify({'success': False, 'error': '专家系统未初始化'})
+    if 'file' not in request.files:
+        return jsonify({'success': False, 'error': '未上传文件'})
+    file = request.files['file']
+    if file.filename == '':
+        return jsonify({'success': False, 'error': '文件名为空'})
+    if not allowed_file(file.filename):
+        return jsonify({'success': False, 'error': '不支持的文件类型'})
+    filename = secure_filename(file.filename)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"{timestamp}_{filename}"
+    filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+    file.save(filepath)
+    conf_threshold = float(request.form.get('confidence', 0.25))
+    try:
+        result = expert_system.detect(filepath, conf_threshold=conf_threshold)
+        if result['success']:
+            vis_path = result['visualization'].replace('\\', '/').replace('../data/', '')
+            result['visualization'] = vis_path
+            if 'markdown_report' in result:
+                md_path = result['markdown_report'].replace('\\', '/').replace('../data/', '')
+                result['markdown_report'] = md_path
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)})
+@app.route('/api/download_report_zip', methods=['GET'])
+def download_report_zip():
+    """打包下载 Markdown 报告与图片附件的 ZIP 文件"""
+    timestamp = request.args.get('timestamp')
+    if not timestamp:
+        return jsonify({'success': False, 'error': '缺少 timestamp 参数'}), 400
+    output_dir = Path(app.config['OUTPUT_FOLDER']) / 'expert_system'
+    md_file = output_dir / f"report_{timestamp}.md"
+    img_file = output_dir / f"result_{timestamp}.jpg"
+    json_file = output_dir / f"report_{timestamp}.json"
+    if not md_file.exists():
+        return jsonify({'success': False, 'error': f'未找到对应的 Markdown 报告（时间戳: {timestamp}）'}), 404
+    import zipfile
+    import io
+    from flask import send_file
+    memory_file = io.BytesIO()
+    with zipfile.ZipFile(memory_file, 'w', zipfile.ZIP_DEFLATED) as zipf:
+        zipf.write(str(md_file), arcname=f"report_{timestamp}.md")
+        if img_file.exists():
+            zipf.write(str(img_file), arcname=f"result_{timestamp}.jpg")
+        if json_file.exists():
+            zipf.write(str(json_file), arcname=f"report_{timestamp}.json")
+    memory_file.seek(0)
+    return send_file(
+        memory_file,
+        mimetype='application/zip',
+        as_attachment=True,
+        download_name=f"weld_report_{timestamp}.zip"
+    )
+@app.route('/outputs/<path:filename>')
+def serve_output(filename):
+    return send_from_directory(app.config['OUTPUT_FOLDER'], filename)
+def main():
+    import argparse
+    parser = argparse.ArgumentParser(description='智能缺陷检测专家系统 Web 应用')
+    parser.add_argument('--host', type=str, default='0.0.0.0', help='服务器地址')
+    parser.add_argument('--port', type=int, default=5000, help='服务器端口')
+    parser.add_argument('--debug', action='store_true', help='调试模式')
+    args = parser.parse_args()
+    global expert_system
+    print("\n" + "="*60)
+    print("🚀 启动智能缺陷检测专家系统 Web 应用")
+    print("="*60)
+    expert_system_dir = Path(__file__).parent.parent / 'expert_system'
+    custom_models = {}
+    welding_model = expert_system_dir / 'welding_defects_yolo11x.pt'
+    if welding_model.exists():
+        custom_models['welding_specialized'] = str(welding_model)
+        print(f"✅ 找到焊缝专用模型")
+    trained_model = expert_system_dir / 'best.pt'
+    if trained_model.exists():
+        custom_models['trained_model'] = str(trained_model)
+    expert_system = IntelligentDefectExpertSystem(custom_models=custom_models)
+    print(f"\n🌐 访问地址: http://{args.host}:{args.port}")
+    print("="*60 + "\n")
+    app.run(host=args.host, port=args.port, debug=args.debug)
+if __name__ == '__main__':
+    main()

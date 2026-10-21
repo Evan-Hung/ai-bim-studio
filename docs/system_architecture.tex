@@ -1,0 +1,164 @@
+\documentclass[a4paper,12pt]{ctexart}
+\usepackage{geometry}
+\geometry{left=2.5cm, right=2.5cm, top=2.5cm, bottom=2.5cm}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, calc}
+\usepackage{tcolorbox}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{float}
+
+\title{\textbf{建筑多模态感知数字孪生系统架构方案}}
+\author{系统架构设计报告}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+本文档详细阐述了“建筑多模态感知数字孪生系统”的总体架构与各模块原理。针对传统结构健康监测（SHM）中数据来源单一、诊断黑盒化等痛点，本系统开创性地提出了包含物理数据生成、振动时序感知、视觉病害提取、动态贝叶斯融合以及规范驱动大模型报告的五阶架构（Phase 1-5），旨在实现对建筑结构基于多模态物理信息的精细化可靠性鉴定。
+\end{abstract}
+
+\section{总体架构概览}
+
+系统的完整执行链路分为五个核心阶段（Phase 1 至 Phase 5）。以下架构图展示了各模态之间的数据流转以及贝叶斯中枢的融合机制：
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        node distance=1.5cm and 2.0cm,
+        box/.style={rectangle, rounded corners, draw=black, thick, minimum width=3.5cm, minimum height=1.2cm, align=center, fill=blue!5},
+        arrow/.style={-{Stealth[scale=1.2]}, thick}
+    ]
+    
+    % Nodes
+    \node (p1) [box, fill=gray!10] {Phase 1: 物理基座\\(Abaqus 合成振动数据)};
+    \node (p2) [box, below left=of p1, fill=green!10] {Phase 2: 振动模态\\(1D-CNN + MoE 专家)};
+    \node (p3) [box, below right=of p1, fill=orange!10] {Phase 3: 视觉模态\\(语义分割 + CrackMoE)};
+    \node (p4) [box, below right=of p2, xshift=-1cm, fill=purple!10] {Phase 4: 融合中枢\\(动态贝叶斯网络 DBN)};
+    \node (p5) [box, below=of p4, fill=red!10] {Phase 5: 决策报告\\(SpecRAG + 大模型)};
+    
+    % Arrows
+    \draw [arrow] (p1) -- node[anchor=east, align=center] {多层加速度\\(时间序列)} (p2);
+    \draw [arrow] ($(p1.east)+(0.5,0)$) |- node[anchor=south, align=center] {无人机图像\\(像素特征)} (p3);
+    
+    \draw [arrow] (p2) -- node[anchor=east, align=center] {刚度折减率 $\gamma$\\(结构内伤)} (p4);
+    \draw [arrow] (p3) -- node[anchor=west, align=center] {构件级裂缝指标\\(结构外伤)} (p4);
+    
+    \draw [arrow] (p4) -- node[anchor=west, align=center] {综合安全后验概率\\($P(\text{Health} | \text{Obs})$)} (p5);
+    
+    \end{tikzpicture}
+    \caption{多模态感知数字孪生系统数据流转架构图}
+\end{figure}
+
+\section{Phase 1：物理退化基准与合成数据生成}
+\subsection{原理解析}
+在真实工程中，获取带有明确损伤标签的建筑振动数据极其困难。因此，系统通过有限元分析（Abaqus）建立高保真的建筑动力学模型，生成先验数据。
+其核心原理基于普通混凝土自然老化与受力损伤导致的\textbf{刚度退化场}。在材料本构（如 CDP 模型）层面，刚度折减系数 $\gamma \in [0, 1]$ 定义如下：
+\begin{equation}
+    E_d = (1 - \gamma) E_0
+\end{equation}
+其中，$E_0$ 为初始弹性模量，$E_d$ 为损伤后的表观弹性模量。
+
+\subsection{结构动力学方程与加速度/位移推导}
+在多自由度建筑结构中，其在外部激振 $F(t)$（如风载、地脉动）作用下的运动由二阶常微分方程（动力学基本方程）控制：
+\begin{equation}
+    \mathbf{M} \ddot{\mathbf{x}}(t) + \mathbf{C} \dot{\mathbf{x}}(t) + \mathbf{K}(\gamma) \mathbf{x}(t) = \mathbf{F}(t)
+\end{equation}
+式中，$\mathbf{M}$ 为质量矩阵，$\mathbf{C}$ 为阻尼矩阵，$\mathbf{K}(\gamma)$ 为受损伤状态 $\gamma$ 影响的刚度矩阵；$\mathbf{x}(t)$、$\dot{\mathbf{x}}(t)$ 与 $\ddot{\mathbf{x}}(t)$ 分别代表结构节点的位移、速度与加速度向量。
+
+\textbf{加速度的获取（前向求解）：}在 Abaqus 有限元框架下，已知系统的 $\mathbf{M}, \mathbf{C}, \mathbf{K}$ 及外载荷，通过 Newmark-$\beta$ 隐式时间积分算法，可以在每个时间步 $t$ 解算出现场的结构响应。整理方程，加速度可显式表达为：
+\begin{equation}
+    \ddot{\mathbf{x}}(t) = \mathbf{M}^{-1} \left[ \mathbf{F}(t) - \mathbf{C} \dot{\mathbf{x}}(t) - \mathbf{K}(\gamma) \mathbf{x}(t) \right]
+\end{equation}
+这便是我们获取用于训练的虚拟传感器“加速度时间序列”的物理本源。可以看出，加速度波形 $\ddot{\mathbf{x}}(t)$ 内部深度嵌套了关于刚度退化参数 $\gamma$ 的物理信息。
+
+\textbf{位移数据的理论推导与工程难点：}在纯理论中，若已知加速度，对时间进行二次积分即可推导出现场位移：
+\begin{equation}
+    \mathbf{x}(t) = \iint \ddot{\mathbf{x}}(t) \, dt \, dt + \mathbf{v}_0 t + \mathbf{x}_0
+\end{equation}
+然而，在真实监测工程中，微小的低频传感器噪声或直流偏移在两次积分后会产生严重的“基线漂移（Baseline Drift）”，导致计算出的位移发散而不可用。
+这正是本架构的核心优势所在：\textbf{我们摒弃了极易引入误差的传统二次积分算位移步骤}。我们直接将原始加速度 $\ddot{\mathbf{x}}(t)$ 输入后端的 1D-CNN 网络，利用深层卷积核在反向传播中自动学习到最优的非线性滤波与积分映射，从而直接从加速度特征中推断结构的退化状态。
+
+\section{Phase 2：振动时序感知专家 (Vibration MoE)}
+\subsection{原理解析与数学推导}
+传统结构损伤检测依赖于极易失真的“二次积分算位移”或频域傅里叶变换。本层采用端到端的 \textbf{1D-CNN} 直接作用于多通道的原始加速度波形 $\ddot{\mathbf{x}}(t)$，让深层卷积核自动学习最优滤波与积分映射。
+
+\textbf{1D-CNN 卷积推导：}假设输入的加速度矩阵为 $\mathbf{X} \in \mathbb{R}^{C_{in} \times L}$（$C_{in}$ 为楼层传感器通道数，$L$ 为时序长度）。第 $l$ 层的一维卷积操作定义为：
+\begin{equation}
+    y_j^l = f \left( \sum_{i=1}^{C_{in}} \mathbf{w}_{ji}^l * \mathbf{x}_i^{l-1} + b_j^l \right)
+\end{equation}
+式中，$\mathbf{w}_{ji}^l$ 为卷积核权重向量（捕捉特定的频率特征），$*$ 表示一维卷积算子，$b_j^l$ 为偏置项，$f(\cdot)$ 为非线性激活函数（如 ReLU）。通过大尺寸的卷积核（Large Kernel Size）与大步长池化（Max Pooling），网络能够有效过滤高频环境噪声，提取出由刚度变化引起的低频全局模态特征。
+
+\subsection{网络架构设计}
+为了应对建筑中不同机理的刚度退化（如剪切破坏、弯曲破坏），系统引入了\textbf{混合专家系统（Mixture of Experts, MoE）}：
+\begin{equation}
+    \gamma_{pred} = \sum_{k=1}^{N} G(\mathbf{X})_k \cdot E_k(\mathbf{X})
+\end{equation}
+其中，$\mathbf{X}$ 为多通道加速度时序，$E_k$ 代表专攻特定退化机理的 1D-CNN 专家模型（如冻融专家、疲劳专家），$G(\mathbf{X})$ 为门控网络（Gating Network）计算出的动态概率权重。最终输出建筑整体刚度折减率 $\gamma_{pred}$。
+
+以下为单一 \textbf{1D-CNN 专家网络} 的内部结构拓扑图：
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        node distance=1.0cm and 1.2cm,
+        layer/.style={rectangle, rounded corners, draw=black, thick, minimum width=2cm, minimum height=0.8cm, align=center},
+        arrow/.style={-{Stealth[scale=1.2]}, thick}
+    ]
+    
+    % Input
+    \node (input) [layer, fill=gray!20] {输入: 原始加速度 $\ddot{\mathbf{x}}(t)$\\$(N_{sensors} \times Sequence)$};
+    
+    % Conv Blocks
+    \node (conv1) [layer, fill=blue!10, below=of input] {Conv1D + ReLU\\+ MaxPool1D};
+    \node (conv2) [layer, fill=blue!10, below=of conv1] {Conv1D + ReLU\\+ MaxPool1D};
+    \node (conv3) [layer, fill=blue!10, below=of conv2] {Conv1D + ReLU\\+ AdaptiveAvgPool};
+    
+    % FC and Output
+    \node (flatten) [layer, fill=yellow!10, right=of conv2] {Flatten (展平)};
+    \node (fc) [layer, fill=orange!10, right=of flatten] {FC层 + Dropout\\(隐层维度 128)};
+    \node (output) [layer, fill=green!10, right=of fc] {Sigmoid 输出\\(刚度折减率 $\gamma$)};
+    
+    % Connections
+    \draw [arrow] (input) -- (conv1);
+    \draw [arrow] (conv1) -- (conv2);
+    \draw [arrow] (conv2) -- (conv3);
+    
+    \draw [arrow] (conv3.east) -| (flatten.south);
+    \draw [arrow] (flatten) -- (fc);
+    \draw [arrow] (fc) -- (output);
+    
+    \end{tikzpicture}
+    \caption{单一 1D-CNN 物理时序专家网络结构图}
+\end{figure}
+
+\section{Phase 3：视觉缺陷检测与几何推理 (Vision Modality)}
+\subsection{原理解析}
+纯时序感知无法精确定位表面局部病害。为克服这一点，系统建立了高阶级联视觉推断流水线：
+\begin{enumerate}
+    \item \textbf{语义分割前置（构件识别）}：引入 Semantic Segmentation（如 UNet/DeepLab），在杂乱的现场图像中提取出\textbf{柱、梁、墙}的掩膜（Mask）。一道 $5\text{mm}$ 的裂缝在承重柱和非承重隔墙上的致命性完全不同，语义分割为病害提供了不可或缺的物理上下文。
+    \item \textbf{DHF-SYOLO 病害定位}：在分割出的特定构件内部，利用目标检测网络框出裂缝/剥落的具体位置。
+    \item \textbf{CrackMoE 几何推断}：类似于 WeldMoE，通过针对性的小型专家提取感兴趣区域（ROI）内的病害真实物理尺寸（长度 $L$、宽度 $W$）。
+\end{enumerate}
+
+\section{Phase 4：动态贝叶斯网络中枢 (DBN Core)}
+\subsection{原理解析}
+建筑内伤（刚度折减）与外伤（表面裂缝）的数据空间截然不同。系统利用\textbf{动态贝叶斯网络（DBN）}对这些异构数据进行概率级融合。
+
+在时刻 $t$，设真实健康状态为 $H^{(t)}$，振动观测为 $O_{vib}^{(t)}$，视觉观测为 $O_{vis}^{(t)}$。利用马尔可夫假设与条件独立性，系统的后验推断遵循：
+\begin{equation}
+    P(H^{(t)} | O_{vib}^{(1:t)}, O_{vis}^{(1:t)}) \propto P(O_{vib}^{(t)} | H^{(t)}) P(O_{vis}^{(t)} | H^{(t)}) \sum_{H^{(t-1)}} P(H^{(t)} | H^{(t-1)}) P(H^{(t-1)} | O^{(1:t-1)})
+\end{equation}
+DBN 中的状态转移矩阵 $P(H^{(t)} | H^{(t-1)})$ 反映了建筑不可逆的老化规律，而发射矩阵则量化了 CNN 和 YOLO 专家的可靠度。最终输出当前建筑处于 $Au/Bu/Cu/Du$ 状态的概率分布。
+
+\section{Phase 5：规范驱动大模型报告 (SpecRAG-LLM)}
+\subsection{原理解析}
+数字孪生的终端应用必须服务于工程决策。系统基于\textbf{检索增强生成（RAG）}技术，录入《民用建筑可靠性鉴定标准》(GB 50292-2015)。
+
+当 DBN 输出高概率的异常评级（如 $Du$ 级）时，RAG 模块提取对应的规范处置条款，组合 DBN 与多模态传感器的物理数据作为 Context，向大语言模型注入 Prompt。LLM 最终生成结构严谨、包含详细处置建议与合规性证明的专家鉴定报告。
+
+\end{document}

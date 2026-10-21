@@ -1,0 +1,52 @@
+# ========== Python 缓存 ==========
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+
+# ========== 日志文件 ==========
+*.log
+logs/
+
+# ========== 模型权重（体积大，不纳入版本控制）==========
+src/ai_layer/weights/
+*.pth
+*.pt
+*.ckpt
+*.h5
+*.pkl
+
+# ========== Abaqus 输出文件 ==========
+*.odb
+*.lck
+*.dat
+*.msg
+*.sta
+*.sim
+*.prt
+*.rec
+
+# ========== 数据文件（大文件）==========
+data/processed/
+*.csv
+*.npy
+*.npz
+*.hdf5
+
+# ========== IDE / 系统文件 ==========
+.vscode/
+.idea/
+*.swp
+*.swo
+Thumbs.db
+.DS_Store
+
+# ========== 虚拟环境 ==========
+venv/
+env/
+.env
+
+# ========== 构建输出 ==========
+dist/
+build/
+*.egg-info/

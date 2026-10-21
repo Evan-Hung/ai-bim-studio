@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于多模态感知与深度学习的建筑结构数字孪生智能运维平台</title>
+    <!-- 引入 ECharts 库 -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <!-- 引入 Three.js 库 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- 引入 Three.js OrbitControls 轨道控制器 -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- 引入 Google 字体 (Outfit & Inter) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=Outfit:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #070a13;
+            --panel-bg: rgba(13, 20, 38, 0.6);
+            --border-color: rgba(0, 242, 254, 0.25);
+            --text-color: #ffffff;
+            --text-secondary: #94a3b8;
+            --color-primary: #00f2fe;
+            --color-success: #11998e;
+            --color-warning: #f5af19;
+            --color-danger: #ea384d;
+            --font-display: 'Outfit', sans-serif;
+            --font-body: 'Inter', 'PingFang SC', sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(0, 242, 254, 0.1) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(234, 56, 77, 0.08) 0px, transparent 50%),
+                radial-gradient(at 50% 50%, rgba(13, 20, 38, 0.5) 0px, transparent 80%);
+            color: var(--text-color);
+            font-family: var(--font-body);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 顶部标题栏 */
+        header {
+            width: 100%;
+            height: 70px;
+            background: linear-gradient(180deg, rgba(10, 15, 30, 0.85) 0%, transparent 100%);
+            border-bottom: 1px solid var(--border-color);
+            backdrop-filter: blur(12px);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 30px;
+            z-index: 10;
+        }
+
+        .header-title {
+            font-family: var(--font-display);
+            font-weight: 900;
+            font-size: 22px;
+            background: linear-gradient(90deg, #00f2fe, #4facfe, #ea384d);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 1px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header-title span {
+            font-size: 13px;
+            font-family: var(--font-body);
+            font-weight: 300;
+            color: var(--text-secondary);
+            border: 1px solid rgba(0, 242, 254, 0.3);
+            padding: 2px 8px;
+            border-radius: 4px;
+            letter-spacing: 0;
+            -webkit-text-fill-color: initial;
+        }
+
+        .header-info {
+            display: flex;
+            gap: 30px;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .header-info-item span {
+            color: var(--color-primary);
+            font-weight: 600;
+        }
+
+        /* 主体布局 */
+        main {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 380px 1fr 400px;
+            gap: 20px;
+            padding: 20px;
+            height: calc(100vh - 70px);
+            overflow: hidden;
+        }
+
+        /* 公用面板样式 - 玻璃微拟态 */
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            backdrop-filter: blur(16px);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            overflow: hidden;
+            position: relative;
+            transition: border-color 0.3s ease;
+        }
+
+        .panel:hover {
+            border-color: rgba(0, 242, 254, 0.45);
+        }
+
+        .panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-left: 4px solid var(--color-primary);
+            padding-left: 8px;
+        }
+
+        .panel-title {
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+
+        .panel-subtitle {
+            font-size: 11px;
+            color: var(--text-secondary);
+            font-family: var(--font-display);
+        }
+
+        /* 左侧面板：时序感知与回归对比 */
+        #left-col {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            height: 100%;
+        }
+
+        #accel-chart-container {
+            flex: 1.2;
+            min-height: 180px;
+        }
+
+        #metrics-chart-container {
+            flex: 1;
+            min-height: 150px;
+        }
+
+        .chart-box {
+            width: 100%;
+            height: 90%;
+        }
+
+        /* 中间面板：3D 孪生虚实映射与控制 */
+        #center-col {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            height: 100%;
+        }
+
+        #canvas3d-container {
+            flex: 1;
+            border-radius: 12px;
+            position: relative;
+            background: rgba(5, 7, 15, 0.5);
+            border: 1px solid rgba(0, 242, 254, 0.15);
+            overflow: hidden;
+        }
+
+        #canvas3d {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .canvas-overlay {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .canvas-overlay-item {
+            background: rgba(10, 15, 30, 0.85);
+            border: 1px solid rgba(0, 242, 254, 0.2);
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 11px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .overlay-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: var(--color-success);
+            box-shadow: 0 0 8px var(--color-success);
+        }
+
+        .overlay-indicator.pulse {
+            animation: indicator-pulse 1.5s infinite;
+        }
+
+        @keyframes indicator-pulse {
+            0% { transform: scale(0.9); opacity: 0.6; }
+            50% { transform: scale(1.1); opacity: 1; box-shadow: 0 0 12px var(--color-success); }
+            100% { transform: scale(0.9); opacity: 0.6; }
+        }
+
+        .canvas-controls {
+            position: absolute;
+            bottom: 15px;
+            right: 15px;
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            background: rgba(0, 242, 254, 0.15);
+            border: 1px solid var(--color-primary);
+            color: var(--text-color);
+            padding: 6px 12px;
+            border-radius: 4px;
+            font-size: 11px;
+            cursor: pointer;
+            backdrop-filter: blur(4px);
+            transition: all 0.2s ease;
+        }
+
+        .btn:hover {
+            background: var(--color-primary);
+            color: #000;
+            box-shadow: 0 0 10px rgba(0, 242, 254, 0.5);
+        }
+
+        /* 刚度受损调试滑块 */
+        .slider-panel {
+            background: rgba(10, 15, 30, 0.6);
+            border: 1px solid rgba(0, 242, 254, 0.15);
+            border-radius: 8px;
+            padding: 10px;
+        }
+
+        .slider-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .slider-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .slider-label {
+            font-size: 12px;
+            color: var(--text-secondary);
+            width: 130px;
+        }
+
+        .slider-input {
+            flex: 1;
+            height: 4px;
+            -webkit-appearance: none;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            outline: none;
+        }
+
+        .slider-input::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--color-primary);
+            cursor: pointer;
+            box-shadow: 0 0 8px var(--color-primary);
+        }
+
+        .slider-value {
+            font-family: var(--font-display);
+            font-size: 12px;
+            color: var(--color-primary);
+            font-weight: 600;
+            width: 40px;
+            text-align: right;
+        }
+
+        /* 右侧面板：无人机视觉与多模态决策 */
+        #right-col {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            height: 100%;
+        }
+
+        /* 双窗口对比区 */
+        .uav-box {
+            flex: 1.2;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .uav-screens {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            height: 150px;
+        }
+
+        .screen-container {
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 6px;
+            overflow: hidden;
+            position: relative;
+            background-color: #030509;
+        }
+
+        /* 模拟图片和语义分割 */
+        .crack-img-mock {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .screen-label {
+            position: absolute;
+            bottom: 6px;
+            left: 6px;
+            background: rgba(0, 0, 0, 0.7);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            font-size: 9px;
+            padding: 1px 4px;
+            border-radius: 2px;
+            color: var(--text-secondary);
+        }
+
+        .screen-overlay-info {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            background: rgba(234, 56, 77, 0.85);
+            color: #fff;
+            font-family: var(--font-display);
+            font-size: 9px;
+            padding: 1px 4px;
+            border-radius: 2px;
+            box-shadow: 0 0 6px rgba(234, 56, 77, 0.5);
+        }
+
+        /* 决策与报告生成区 */
+        .decision-box {
+            flex: 1.4;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .decision-card {
+            background: rgba(234, 56, 77, 0.08);
+            border: 1px solid rgba(234, 56, 77, 0.25);
+            border-radius: 8px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .decision-card-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--color-danger);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .decision-card-val {
+            font-size: 11px;
+            color: var(--text-secondary);
+            margin-top: 2px;
+        }
+
+        /* DBN 状态流 */
+        .dbn-flow {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 5px;
+            background: rgba(10, 15, 30, 0.5);
+            padding: 8px;
+            border-radius: 6px;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .dbn-node {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+        }
+
+        .dbn-node-dot {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--text-secondary);
+            border: 2px solid var(--bg-color);
+        }
+
+        .dbn-node.active .dbn-node-dot {
+            background: var(--color-danger);
+            box-shadow: 0 0 10px var(--color-danger);
+        }
+
+        .dbn-node-label {
+            font-size: 9px;
+            color: var(--text-secondary);
+        }
+
+        .dbn-node.active .dbn-node-label {
+            color: var(--text-color);
+            font-weight: 600;
+        }
+
+        .dbn-arrow {
+            flex: 1;
+            height: 1px;
+            background: rgba(255,255,255,0.15);
+            margin: 0 5px;
+            position: relative;
+        }
+
+        .dbn-arrow::after {
+            content: '';
+            position: absolute;
+            right: 0;
+            top: -2px;
+            width: 5px;
+            height: 5px;
+            border-top: 1px solid rgba(255,255,255,0.4);
+            border-right: 1px solid rgba(255,255,255,0.4);
+            transform: rotate(45deg);
+        }
+
+        /* 报告控制台 */
+        .report-console {
+            background: rgba(5, 7, 15, 0.95);
+            border: 1px solid rgba(0, 242, 254, 0.2);
+            border-radius: 6px;
+            flex: 1;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 10px;
+            color: #39ff14;
+            padding: 8px;
+            overflow-y: auto;
+            position: relative;
+        }
+
+        .report-console-header {
+            border-bottom: 1px solid rgba(57, 255, 20, 0.2);
+            padding-bottom: 4px;
+            margin-bottom: 6px;
+            display: flex;
+            justify-content: space-between;
+            color: #00ff00;
+            font-weight: bold;
+        }
+
+        .report-console-content {
+            white-space: pre-wrap;
+            line-height: 1.4;
+        }
+
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(0, 242, 254, 0.2);
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body>
+    <!-- 顶部标题栏 -->
+    <header>
+        <div class="header-title">
+            数字孪生虚实映射与智能调控大屏 <span>Digital Twin Dashboard v1.0</span>
+        </div>
+        <div class="header-info">
+            <div class="header-info-item">物理节点: <span>24 Nodes</span></div>
+            <div class="header-info-item">振动传感器数: <span>18 Units</span></div>
+            <div class="header-info-item">诊断引擎: <span>1D-CNN + GCN</span></div>
+            <div class="header-info-item">系统状态: <span>正常巡检中</span></div>
+        </div>
+    </header>
+
+    <!-- 主体布局 -->
+    <main>
+        <!-- 左侧面板 -->
+        <section id="left-col">
+            <div class="panel" id="accel-chart-container">
+                <div class="panel-header">
+                    <div>
+                        <div class="panel-title">动力加速度实时响应 (X向)</div>
+                        <div class="panel-subtitle">REALTIME ACCELERATION SENSING</div>
+                    </div>
+                </div>
+                <div id="accel-chart" class="chart-box"></div>
+            </div>
+
+            <div class="panel" id="metrics-chart-container">
+                <div class="panel-header">
+                    <div>
+                        <div class="panel-title">前沿诊断模型回归指标对比</div>
+                        <div class="panel-subtitle">MODEL BENCHMARK METRICS</div>
+                    </div>
+                </div>
+                <div id="metrics-chart" class="chart-box"></div>
+            </div>
+        </section>
+
+        <!-- 中间面板 -->
+        <section id="center-col">
+            <div id="canvas3d-container">
+                <canvas id="canvas3d"></canvas>
+                <div class="canvas-overlay">
+                    <div class="canvas-overlay-item">
+                        <div class="overlay-indicator pulse"></div>
+                        3D 实体模型与测点云图实时映射 (双击旋转/缩放)
+                    </div>
+                    <div class="canvas-overlay-item">
+                        框架总体刚度折减率: <span id="stiffness-loss-rate" style="color: var(--color-danger); font-weight: bold; margin-left:4px;">18.42%</span>
+                    </div>
+                </div>
+                <div class="canvas-controls">
+                    <button class="btn" onclick="reset3DCamera()">复位视角</button>
+                </div>
+            </div>
+
+            <!-- 控制滑块模拟损伤 -->
+            <div class="panel slider-panel">
+                <div class="panel-header" style="border-left-color: var(--color-warning);">
+                    <div>
+                        <div class="panel-title">结构健康刚度折减模拟调试</div>
+                        <div class="panel-subtitle">STIFFNESS DEGRADATION EMULATION</div>
+                    </div>
+                </div>
+                <div style="display:flex; flex-direction:column; gap:4px; margin-top:8px;">
+                    <div class="slider-row">
+                        <span class="slider-label">第1层构件区域刚度折减:</span>
+                        <input type="range" class="slider-input" id="loss-l1" min="0" max="80" value="8" oninput="updateLossValue(1)">
+                        <span class="slider-value" id="val-l1">8.0%</span>
+                    </div>
+                    <div class="slider-row">
+                        <span class="slider-label">第2层构件区域刚度折减:</span>
+                        <input type="range" class="slider-input" id="loss-l2" min="0" max="80" value="23" oninput="updateLossValue(2)">
+                        <span class="slider-value" id="val-l2">23.0%</span>
+                    </div>
+                    <div class="slider-row">
+                        <span class="slider-label">第3层构件区域刚度折减:</span>
+                        <input type="range" class="slider-input" id="loss-l3" min="0" max="80" value="12" oninput="updateLossValue(3)">
+                        <span class="slider-value" id="val-l3">12.0%</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 右侧面板 -->
+        <section id="right-col">
+            <div class="panel uav-box">
+                <div class="panel-header">
+                    <div>
+                        <div class="panel-title">无人机视频图像裂缝定位与分割</div>
+                        <div class="panel-subtitle">UAV CRACK ROI & SEGMENTATION</div>
+                    </div>
+                </div>
+                <div class="uav-screens">
+                    <!-- 左侧：原视频图像 -->
+                    <div class="screen-container">
+                        <!-- 使用 SVG 绘制逼真模拟裂缝 -->
+                        <svg class="crack-img-mock" viewBox="0 0 100 100">
+                            <rect width="100" height="100" fill="#2d3548"/>
+                            <path d="M 50 10 Q 52 30 48 50 T 52 90" stroke="#0e131d" stroke-width="1" fill="none"/>
+                            <path d="M 48 40 Q 40 45 35 48" stroke="#0e131d" stroke-width="0.8" fill="none"/>
+                        </svg>
+                        <div class="screen-label">UAV 原图</div>
+                    </div>
+                    <!-- 右侧：语义分割与定位框 -->
+                    <div class="screen-container">
+                        <svg class="crack-img-mock" viewBox="0 0 100 100">
+                            <rect width="100" height="100" fill="#2d3548"/>
+                            <!-- 红色定位框 -->
+                            <rect x="25" y="5" width="55" height="90" fill="none" stroke="red" stroke-width="1.2" stroke-dasharray="2"/>
+                            <!-- SAM 分割掩码（红色半透明） -->
+                            <path d="M 50 10 Q 52 30 48 50 T 52 90" stroke="rgba(255, 0, 0, 0.75)" stroke-width="2.5" fill="none"/>
+                            <path d="M 48 40 Q 40 45 35 48" stroke="rgba(255, 0, 0, 0.75)" stroke-width="2" fill="none"/>
+                        </svg>
+                        <div class="screen-label">DHF-SYOLO + SAM</div>
+                        <div class="screen-overlay-info" id="crack-width-label">w_max: 1.84mm</div>
+                    </div>
+                </div>
+                <div class="slider-row">
+                    <span class="slider-label">最大检测裂缝宽度 (mm):</span>
+                    <input type="range" class="slider-input" id="uav-crack-slider" min="10" max="400" value="184" oninput="updateCrackWidth()">
+                    <span class="slider-value" id="val-crack">1.84</span>
+                </div>
+            </div>
+
+            <div class="panel decision-box">
+                <div class="panel-header" style="border-left-color: var(--color-danger);">
+                    <div>
+                        <div class="panel-title">多模态信息融合决策与质检报告</div>
+                        <div class="panel-subtitle">DBN-MDP STATE ESTIMATION & SpecRAG</div>
+                    </div>
+                </div>
+                <div class="decision-card">
+                    <div class="decision-card-title">
+                        <div class="overlay-indicator" style="background-color: var(--color-danger); box-shadow: 0 0 8px var(--color-danger);"></div>
+                        多源融合后健康后验状态估计
+                    </div>
+                    <!-- DBN 流程 -->
+                    <div class="dbn-flow">
+                        <div class="dbn-node" id="dbn-s1">
+                            <div class="dbn-node-dot"></div>
+                            <span class="dbn-node-label">健康</span>
+                        </div>
+                        <div class="dbn-arrow"></div>
+                        <div class="dbn-node" id="dbn-s2">
+                            <div class="dbn-node-dot"></div>
+                            <span class="dbn-node-label">轻度</span>
+                        </div>
+                        <div class="dbn-arrow"></div>
+                        <div class="dbn-node" id="dbn-s3">
+                            <div class="dbn-node-dot"></div>
+                            <span class="dbn-node-label">中度</span>
+                        </div>
+                        <div class="dbn-arrow"></div>
+                        <div class="dbn-node" id="dbn-s4">
+                            <div class="dbn-node-dot"></div>
+                            <span class="dbn-node-label">严重</span>
+                        </div>
+                    </div>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
+                    <div style="font-size:12px; color:var(--text-secondary);">
+                        MDP 调控建议动作: <span id="mdp-action" style="color:var(--color-warning); font-weight:bold;">RE (限载降级)</span>
+                    </div>
+                    <button class="btn" onclick="generateReport()">一键生成 SpecRAG 报告</button>
+                </div>
+                <!-- 报告控制台 -->
+                <div class="report-console">
+                    <div class="report-console-header">
+                        <span>SpecRAG REPORT TERMINAL</span>
+                        <span>GB 50292-2015</span>
+                    </div>
+                    <div class="report-console-content" id="console-text">> 点击上方按钮开始生成质检报告...</div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 脚本逻辑 -->
+    <script>
+        // ------------------ ECharts 1: 实时传感器加速度波形 ------------------
+        const accelChart = echarts.init(document.getElementById('accel-chart'), 'dark');
+        const dataLength = 60;
+        let timeData = [];
+        let sensor1Data = [];
+        let sensor2Data = [];
+
+        for (let i = 0; i < dataLength; i++) {
+            timeData.push((i * 0.1).toFixed(1) + 's');
+            sensor1Data.push(Math.sin(i * 0.4) * 0.5 + Math.random() * 0.05);
+            sensor2Data.push(Math.sin(i * 0.4 - 0.5) * 0.5 * 0.9 + Math.random() * 0.05);
+        }
+
+        const accelOption = {
+            backgroundColor: 'transparent',
+            grid: { top: '15%', left: '8%', right: '4%', bottom: '15%' },
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['Node 7 (一楼梁)', 'Node 15 (三楼柱)'], textStyle: { color: '#94a3b8', fontSize: 10 }, top: '0%' },
+            xAxis: {
+                type: 'category',
+                boundaryGap: false,
+                data: timeData,
+                axisLabel: { color: '#64748b', fontSize: 9 },
+                axisLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } }
+            },
+            yAxis: {
+                type: 'value',
+                axisLabel: { color: '#64748b', fontSize: 9 },
+                splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } }
+            },
+            series: [
+                {
+                    name: 'Node 7 (一楼梁)',
+                    type: 'line',
+                    data: sensor1Data,
+                    symbol: 'none',
+                    smooth: true,
+                    lineStyle: { width: 1.5, color: '#00f2fe' },
+                    areaStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: 'rgba(0, 242, 254, 0.2)' },
+                            { offset: 1, color: 'rgba(0, 242, 254, 0)' }
+                        ])
+                    }
+                },
+                {
+                    name: 'Node 15 (三楼柱)',
+                    type: 'line',
+                    data: sensor2Data,
+                    symbol: 'none',
+                    smooth: true,
+                    lineStyle: { width: 1.5, color: '#ea384d' },
+                    areaStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: 'rgba(234, 56, 77, 0.15)' },
+                            { offset: 1, color: 'rgba(234, 56, 77, 0)' }
+                        ])
+                    }
+                }
+            ]
+        };
+        accelChart.setOption(accelOption);
+
+        // 模拟高频振动滚动
+        setInterval(() => {
+            timeData.shift();
+            sensor1Data.shift();
+            sensor2Data.shift();
+
+            const nextTime = (parseFloat(timeData[timeData.length - 1]) + 0.1).toFixed(1) + 's';
+            timeData.push(nextTime);
+
+            const lossRate = parseFloat(document.getElementById('stiffness-loss-rate').innerText) / 100;
+            // 随损伤折减，刚度下降自振周期拉长，振幅略有波动，相位产生差异
+            const frequencyCoeff = 0.4 * (1 - lossRate * 0.35);
+            const val1 = Math.sin(Date.now() * 0.005 * frequencyCoeff) * 0.6 * (1 + lossRate * 0.2) + (Math.random() - 0.5) * 0.08;
+            const val2 = Math.sin(Date.now() * 0.005 * frequencyCoeff - 0.7) * 0.5 * (1 - lossRate * 0.1) + (Math.random() - 0.5) * 0.08;
+
+            sensor1Data.push(val1);
+            sensor2Data.push(val2);
+
+            accelChart.setOption({
+                xAxis: { data: timeData },
+                series: [{ data: sensor1Data }, { data: sensor2Data }]
+            });
+        }, 100);
+
+        // ------------------ ECharts 2: 各模型回归性能 ------------------
+        const metricsChart = echarts.init(document.getElementById('metrics-chart'), 'dark');
+        const metricsOption = {
+            backgroundColor: 'transparent',
+            grid: { top: '10%', left: '15%', right: '5%', bottom: '15%' },
+            tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+            xAxis: {
+                type: 'value',
+                max: 1.0,
+                axisLabel: { color: '#64748b', fontSize: 9 },
+                splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } }
+            },
+            yAxis: {
+                type: 'category',
+                data: ['GAT', 'TCN', 'Graph Trans.', 'GKAN', '本文 (GCN级联)'],
+                axisLabel: { color: '#94a3b8', fontSize: 9 }
+            },
+            series: [
+                {
+                    name: 'R² 判定系数',
+                    type: 'bar',
+                    data: [0.940, 0.930, 0.970, 0.970, 0.990],
+                    label: { show: true, position: 'right', color: '#fff', fontSize: 8 },
+                    itemStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+                            { offset: 0, color: 'rgba(0, 242, 254, 0.2)' },
+                            { offset: 1, color: '#00f2fe' }
+                        ]),
+                        borderRadius: [0, 4, 4, 0]
+                    }
+                }
+            ]
+        };
+        metricsChart.setOption(metricsOption);
+
+        // ------------------ Three.js 3D 建筑物框架与传感器映射 ------------------
+        let scene, camera, renderer, controls;
+        let structureGroup = new THREE.Group();
+        let sensorSpheres = [];
+
+        function init3D() {
+            const container = document.getElementById('canvas3d-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x070a13, 0.015);
+
+            camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
+            camera.position.set(12, 10, 15);
+
+            renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('canvas3d'), antialias: true, alpha: true });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(window.devicePixelRatio);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.maxPolarAngle = Math.PI / 2 + 0.1; // 限制视线不低于地面
+
+            // 光源设置
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0x00f2fe, 0.8);
+            dirLight.position.set(10, 20, 10);
+            scene.add(dirLight);
+
+            const pointLight = new THREE.PointLight(0xea384d, 0.5, 30);
+            pointLight.position.set(0, 5, 0);
+            scene.add(pointLight);
+
+            // 网格地板辅助
+            const gridHelper = new THREE.GridHelper(30, 30, 0x00f2fe, 0x1d243a);
+            gridHelper.position.y = 0;
+            scene.add(gridHelper);
+
+            // 绘制建筑物梁柱 (3层框架结构：2跨x1跨)
+            // 纵向尺寸: 两跨，每跨 3.0 m，总 6 m (定义 X: -3, 0, 3)
+            // 横向尺寸: 单跨，4.0 m (定义 Z: -2, 2)
+            // 层高: 3.0 m (定义 Y: 0, 3, 6, 9)
+            const nodeCoords = [];
+            const ys = [0, 3, 6, 9];
+            const xs = [-3, 0, 3];
+            const zs = [-2, 2];
+
+            // 柱节点与构件
+            for (let i = 0; i < xs.length; i++) {
+                for (let j = 0; j < zs.length; j++) {
+                    const nodesForCol = [];
+                    for (let k = 0; k < ys.length; k++) {
+                        nodesForCol.push(new THREE.Vector3(xs[i], ys[k], zs[j]));
+                    }
+                    // 绘制柱构件线/管
+                    for (let k = 0; k < nodesForCol.length - 1; k++) {
+                        createBeamCylinder(nodesForCol[k], nodesForCol[k+1], 0.08, 0x1c2b54, `col-${ys[k+1]}`);
+                    }
+                }
+            }
+
+            // 梁构件
+            for (let k = 1; k < ys.length; k++) {
+                // 横向梁 (平行于 Z 轴)
+                for (let i = 0; i < xs.length; i++) {
+                    const p1 = new THREE.Vector3(xs[i], ys[k], zs[0]);
+                    const p2 = new THREE.Vector3(xs[i], ys[k], zs[1]);
+                    createBeamCylinder(p1, p2, 0.06, 0x1e3a8a, `beam-h-${ys[k]}`);
+                }
+                // 纵向梁 (平行于 X 轴)
+                for (let j = 0; j < zs.length; j++) {
+                    for (let i = 0; i < xs.length - 1; i++) {
+                        const p1 = new THREE.Vector3(xs[i], ys[k], zs[j]);
+                        const p2 = new THREE.Vector3(xs[i+1], ys[k], zs[j]);
+                        createBeamCylinder(p1, p2, 0.06, 0x1e3a8a, `beam-v-${ys[k]}`);
+                    }
+                }
+            }
+
+            // 18 个测点传感器 (分布在梁柱节点或局部区域)
+            // 为简化，把传感器置于各节点处 (18个节点对应 ys >= 3)
+            let sensorId = 1;
+            for (let k = 1; k < ys.length; k++) { // 1, 2, 3 层 (ys = 3, 6, 9)
+                for (let i = 0; i < xs.length; i++) {
+                    for (let j = 0; j < zs.length; j++) {
+                        const pos = new THREE.Vector3(xs[i], ys[k], zs[j]);
+                        // 绘制代表传感器的闪烁球体
+                        const sphereGeo = new THREE.SphereGeometry(0.18, 16, 16);
+                        const sphereMat = new THREE.MeshBasicMaterial({ color: 0x11998e, transparent: true, opacity: 0.95 });
+                        const sphereMesh = new THREE.Mesh(sphereGeo, sphereMat);
+                        sphereMesh.position.copy(pos);
+                        sphereMesh.userData = { id: sensorId, level: k, baseColor: 0x11998e };
+                        scene.add(sphereMesh);
+                        sensorSpheres.push(sphereMesh);
+                        sensorId++;
+                    }
+                }
+            }
+
+            scene.add(structureGroup);
+
+            // 窗口自适应
+            window.addEventListener('resize', () => {
+                const w = container.clientWidth;
+                const h = container.clientHeight;
+                camera.aspect = w / h;
+                camera.updateProjectionMatrix();
+                renderer.setSize(w, h);
+            });
+
+            animate();
+        }
+
+        // 绘制构件圆柱
+        function createBeamCylinder(p1, p2, radius, color, layerTag) {
+            const direction = new THREE.Vector3().subVectors(p2, p1);
+            const height = direction.length();
+            const geom = new THREE.CylinderGeometry(radius, radius, height, 8);
+            
+            // 材质为发光线框
+            const mat = new THREE.MeshLambertMaterial({ 
+                color: color, 
+                transparent: true, 
+                opacity: 0.7, 
+                wireframe: false 
+            });
+            const cylinder = new THREE.Mesh(geom, mat);
+            
+            // 定位及偏转
+            cylinder.position.copy(new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5));
+            const up = new THREE.Vector3(0, 1, 0);
+            const alignDir = direction.clone().normalize();
+            cylinder.quaternion.setFromUnitVectors(up, alignDir);
+            
+            cylinder.userData = { layerTag: layerTag, defaultColor: color };
+            structureGroup.add(cylinder);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // 传感器节点闪烁动画 & 颜色受损伤系数控制
+            const time = Date.now() * 0.005;
+            sensorSpheres.forEach(sphere => {
+                const lossValId = `loss-l${sphere.userData.level}`;
+                const val = parseFloat(document.getElementById(lossValId).value) / 100;
+                
+                // 变色逻辑: 从健康(绿色 0x11998e) -> 橙色(0xf5af19) -> 红色(0xea384d)
+                let meshColor = new THREE.Color(0x11998e);
+                if (val > 0.1 && val <= 0.3) {
+                    meshColor.lerp(new THREE.Color(0xf5af19), (val - 0.1) / 0.2);
+                } else if (val > 0.3) {
+                    meshColor = new THREE.Color(0xf5af19);
+                    meshColor.lerp(new THREE.Color(0xea384d), (val - 0.3) / 0.5);
+                }
+                sphere.material.color.copy(meshColor);
+
+                // 闪烁频率也与损伤系数正相关（越损伤越急促）
+                const pulseSpeed = 1 + val * 5;
+                sphere.scale.setScalar(1 + Math.sin(time * pulseSpeed) * 0.15);
+            });
+
+            // 建筑物受力微动旋转
+            structureGroup.rotation.y = Math.sin(Date.now() * 0.0002) * 0.05;
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        function reset3DCamera() {
+            camera.position.set(12, 10, 15);
+            controls.target.set(0, 4.5, 0);
+        }
+
+        // ------------------ 多模态融合计算与 UI 同步 ------------------
+        function updateLossValue(level) {
+            const input = document.getElementById(`loss-l${level}`);
+            const valSpan = document.getElementById(`val-l${level}`);
+            valSpan.innerText = parseFloat(input.value).toFixed(1) + '%';
+            calculateOverallState();
+        }
+
+        function updateCrackWidth() {
+            const slider = document.getElementById('uav-crack-slider');
+            const val = parseFloat(slider.value) / 100;
+            document.getElementById('val-crack').innerText = val.toFixed(2);
+            document.getElementById('crack-width-label').innerText = `w_max: ${val.toFixed(2)}mm`;
+            calculateOverallState();
+        }
+
+        function calculateOverallState() {
+            const l1 = parseFloat(document.getElementById('loss-l1').value);
+            const l2 = parseFloat(document.getElementById('loss-l2').value);
+            const l3 = parseFloat(document.getElementById('loss-l3').value);
+            const crackWidth = parseFloat(document.getElementById('val-crack').innerText);
+
+            // 刚度总体折减平均值
+            const avgLoss = (l1 + l2 + l3) / 3;
+            document.getElementById('stiffness-loss-rate').innerText = avgLoss.toFixed(2) + '%';
+
+            // DBN 多源异构信息决策逻辑推理
+            // 刚度退化与表面最大裂缝宽度融合后的状态：
+            // 状态划分: 
+            // 严重: avgLoss > 30% 或者 crackWidth > 2.0 mm
+            // 中度: avgLoss 15%-30% 或者 crackWidth 1.0-2.0 mm
+            // 轻度: avgLoss 5%-15% 或者 crackWidth 0.2-1.0 mm
+            // 健康: 均在此以下
+            let state = 'health';
+            let mdpAction = 'DN (维持观察)';
+            let activeNodeId = 'dbn-s1';
+
+            if (avgLoss > 30 || crackWidth > 2.0) {
+                state = 'severe';
+                mdpAction = 'PM (完全更换/重建)';
+                activeNodeId = 'dbn-s4';
+            } else if (avgLoss > 15 || crackWidth >= 1.0) {
+                state = 'moderate';
+                mdpAction = 'RE (限载降级) + MI (加固修补)';
+                activeNodeId = 'dbn-s3';
+            } else if (avgLoss > 5 || crackWidth >= 0.2) {
+                state = 'mild';
+                mdpAction = 'MI (局部小修加固)';
+                activeNodeId = 'dbn-s2';
+            }
+
+            // 更新 DBN UI 节点高亮
+            document.querySelectorAll('.dbn-node').forEach(node => node.classList.remove('active'));
+            document.getElementById(activeNodeId).classList.add('active');
+
+            // 改变决策卡片背景色
+            const decisionCard = document.querySelector('.decision-card');
+            const mdpActionSpan = document.getElementById('mdp-action');
+            if (state === 'severe') {
+                decisionCard.style.background = 'rgba(234, 56, 77, 0.15)';
+                decisionCard.style.borderColor = 'var(--color-danger)';
+                mdpActionSpan.style.color = 'var(--color-danger)';
+            } else if (state === 'moderate') {
+                decisionCard.style.background = 'rgba(245, 175, 25, 0.12)';
+                decisionCard.style.borderColor = 'var(--color-warning)';
+                mdpActionSpan.style.color = 'var(--color-warning)';
+            } else if (state === 'mild') {
+                decisionCard.style.background = 'rgba(17, 153, 142, 0.12)';
+                decisionCard.style.borderColor = 'var(--color-success)';
+                mdpActionSpan.style.color = 'var(--color-success)';
+            } else {
+                decisionCard.style.background = 'rgba(255, 255, 255, 0.05)';
+                decisionCard.style.borderColor = 'rgba(255,255,255,0.1)';
+                mdpActionSpan.style.color = 'var(--color-success)';
+            }
+            mdpActionSpan.innerText = mdpAction;
+        }
+
+        // ------------------ SpecRAG 质检报告打字机生成 ------------------
+        let typingTimer;
+        function generateReport() {
+            clearInterval(typingTimer);
+            const consoleContent = document.getElementById('console-text');
+            consoleContent.innerHTML = '> 正在调用 SpecRAG 搜索引擎...\n';
+
+            const l1 = parseFloat(document.getElementById('loss-l1').value).toFixed(1);
+            const l2 = parseFloat(document.getElementById('loss-l2').value).toFixed(1);
+            const l3 = parseFloat(document.getElementById('loss-l3').value).toFixed(1);
+            const crackWidth = parseFloat(document.getElementById('val-crack').innerText).toFixed(2);
+            const avgLoss = document.getElementById('stiffness-loss-rate').innerText;
+            const mdpAction = document.getElementById('mdp-action').innerText;
+
+            let structuralGrade = 'A级';
+            if (parseFloat(avgLoss) > 30 || parseFloat(crackWidth) > 2.0) {
+                structuralGrade = 'D级 (严重破损，已进入不适于承载状态)';
+            } else if (parseFloat(avgLoss) > 15 || parseFloat(crackWidth) >= 1.0) {
+                structuralGrade = 'C级 (显著破损，需限载并加固)';
+            } else if (parseFloat(avgLoss) > 5 || parseFloat(crackWidth) >= 0.2) {
+                structuralGrade = 'B级 (轻微损伤，局部处理)';
+            }
+
+            const docText = `
+[SpecRAG 智能规程报告生成完毕]
+依据《民用建筑可靠性鉴定标准》(GB 50292-2015) 
+以及《建筑抗震鉴定标准》(GB 50023-2009) 之相关条文：
+
+=================== 结构诊断评估摘要 ===================
+1. 物理层时序感知与 GNN 模型诊断:
+   - 框架1层刚度折减率: ${l1}%
+   - 框架2层刚度折减率: ${l2}%
+   - 框架3层刚度折减率: ${l3}%
+   - 框架平均局部刚度折减: ${avgLoss}
+2. 无人机视觉裂缝语义分割推理:
+   - 构件表面最大裂缝宽度: ${crackWidth} mm
+3. 多模态 DBN 贝叶斯后验状态:
+   - 构件安全性评定等级: ${structuralGrade}
+4. 强化学习最优控制运维调控建议:
+   - 建议采取动作: [${mdpAction}]
+
+=================== 规范条文检索匹配 ===================
+* 匹配 GB 50292-2015 混凝土梁受弯构件宽度验算:
+  裂缝宽度 w = ${crackWidth} mm 处于规范允许极限外，
+  已构成承载力极限状态之重大安全隐患。
+* 判定结论：建议立即启动 [${mdpAction}] 程序。
+`;
+
+            let i = 0;
+            typingTimer = setInterval(() => {
+                if (i < docText.length) {
+                    consoleContent.innerHTML += docText.charAt(i);
+                    i++;
+                    const consoleElement = document.querySelector('.report-console');
+                    consoleElement.scrollTop = consoleElement.scrollHeight;
+                } else {
+                    clearInterval(typingTimer);
+                }
+            }, 8);
+        }
+
+        // 初始化
+        window.onload = () => {
+            init3D();
+            calculateOverallState();
+        };
+    </script>
+</body>
+</html>

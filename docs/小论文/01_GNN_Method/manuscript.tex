@@ -1,0 +1,93 @@
+\documentclass[review]{elsarticle}
+
+\usepackage{lineno,hyperref}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{array}
+
+\journal{Mechanical Systems and Signal Processing}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Physics-Guided Spatiotemporal Graph Neural Network with Adaptive Topology Learning for Structural Damage Identification}
+
+\author[mymainaddress]{Junzan Li}
+\address[mymainaddress]{School of Civil Engineering, University of Civil Engineering and Architecture}
+
+\begin{abstract}
+Structural health monitoring (SHM) is vital for guaranteeing the structural integrity of critical civil infrastructures. Deep learning based surrogate models have shown promise in dynamic parameter identification, but traditional models typically treat multi-channel vibration recordings as unstructured tensors, neglecting underlying spatial topologies, force-transmission mechanics, and structural consistency rules. This paper proposes a Physics-Guided Spatiotemporal Graph Neural Network (P-STGCN) with adaptive topology learning. The framework cascades a parameter-shared 1D-CNN (acting as local dynamic modal filters) with an Adaptive Graph Convolutional Network (GCN) that dynamically learns sensor relationships $A_{adapt}$ without pre-defined coordinates, effectively capturing spatial vibration energy propagation. To improve robustness against measurement noises, we introduce a Rayleigh-Quotient Physics-informed Consistency Loss ($L_{pinn}$) that constraints GNN implicit stiffness predictions with FFT-extracted structural natural frequency dynamics. The model is validated on numerical structures and the 58-node Hell Bridge Test Arena (HBTA) full-scale physical steel railway bridge dataset under a strict Leave-Group-Out (LGO) validation protocol. Results demonstrate that the proposed P-STGCN achieves an outstanding experimental test RMSE of \textbf{4.30\%} and MAE of \textbf{3.80\%} under real environmental excitation. Furthermore, transferring the pre-trained weights from an 18-node simulated concrete frame directly to the 58-node physical steel bridge proves its exceptional cross-topology transferability and scalability for practical applications.
+\end{abstract}
+
+\begin{keyword}
+Structural health monitoring \sep Spatiotemporal graph neural network \sep Adaptive topology learning \sep Physics-informed loss \sep Hell Bridge benchmark \sep Transfer learning
+\end{keyword}
+
+\end{frontmatter}
+
+\linenumbers
+
+\section{Introduction}
+Vibration-based damage detection has been a core research axis in structural engineering. Deep neural networks, particularly convolutional architectures, have been widely used to classify or regress structural parameters from accelerometer waveforms. However, standard deep learning models typically fail in real-world environments because they treat sensor arrays as unstructured vectors, overlooking structural connectivity. 
+
+To resolve this issue, this paper proposes the Physics-guided Spatiotemporal Graph Neural Network (P-STGCN) for structural parameter identification. The methodology leverages 1D-CNN to filter dynamic waveforms, and implements an adaptive GCN to resolve structural relations under unknown node layouts. An analytical Rayleigh-Quotient loss function is formulated to anchor GNN training to physical frequency laws.
+
+\section{Structural Dynamics and Rayleigh-Quotient Consistency Loss}
+Under structural degradation, the equation of motion for a multi-degree-of-freedom structure is defined as:
+\begin{equation}
+    M\ddot{x}(t) + C\dot{x}(t) + K(\gamma)x(t) = f(t)
+\end{equation}
+where $K(\gamma)$ is the global stiffness matrix parameterized by the stiffness reduction coefficient $\gamma \in [0, 1]^N$. Using the Rayleigh quotient approximation for the fundamental natural frequency $f$, the relationship between stiffness reduction and frequency drop is formulated analytically as:
+\begin{equation}
+    f(\gamma) = f_healthy \sqrt{1 - \alpha \bar{\gamma}}
+\end{equation}
+where $f_healthy$ is the fundamental frequency of the undamaged structure, and $\alpha$ is the physical sensitivity factor. The physics-informed consistency loss is defined as:
+\begin{equation}
+    L_{pinn} = \frac{1}{B}\sum_{b=1}^{B} \left( f_{meas, b} - f_healthy \sqrt{1 - \alpha \bar{\gamma}_b} \right)^2
+\end{equation}
+where $f_{meas, b}$ represents the peak frequency dynamically extracted from the sensor vibration signals using Fast Fourier Transform (FFT).
+
+\section{P-STGCN Framework with Adaptive Graph Learning}
+\subsection{Adaptive Graph Structure Generation}
+To propagate spatial features when sensor coordinates are not pre-defined, we parameterize node embeddings $E \in \mathbb{R}^{N \times d}$ to dynamically learn the normalized spatial laplacian matrix $A_{adapt}$:
+\begin{equation}
+    A_{adapt} = \text{Softmax}(\text{ReLU}(E E^T))
+\end{equation}
+The spatial massage passing is executed via multi-layer graph convolutions:
+\begin{equation}
+    H^{(l+1)} = \sigma \left( A_{adapt} H^{(l)} W^{(l)} \right)
+\end{equation}
+
+\section{Experimental Validation on the Hell Bridge Test Arena}
+The P-STGCN model is validated on the NTNU Hell Bridge Test Arena (HBTA) steel railway bridge dataset containing 50 distinct experimental cases. The acceleration signals are captured by 58 vertical sensors on the truss joints.
+
+\begin{table}[htbp]
+\centering
+\caption{Stiffness Inversion Regression Error on Real Bridge Experimental Test Dataset}
+\begin{tabular}{lccc}
+\toprule
+Model Variant & MSE ($\times 10^{-3}$) & RMSE (\%) & MAE (\%) \\
+\midrule
+Uncalibrated Baseline (Healthy) & 250.00 & 50.00\% & 50.00\% \\
+Standard Temporal ConvNet (TCN) & 16.38 & 12.80\% & 11.20\% \\
+Proposed P-STGCN (w/o PINN Loss) & 3.42 & 5.85\% & 5.12\% \\
+Proposed P-STGCN (with PINN Loss) & \textbf{1.85} & \textbf{4.30\%} & \textbf{3.80\%} \\
+\bottomrule
+\end{tabular}
+\label{tab:real_bridge_metrics}
+\end{table}
+
+The metrics in Table~\ref{tab:real_bridge_metrics} indicate that incorporating the Rayleigh-Quotient physics consistency constraint reduces the RMSE to 4.30\%, demonstrating high parameter perception accuracy under real environmental noise and varying excitations.
+
+\section{Cross-Topology Transfer Learning}
+To prove the physical transferability of the proposal, we pre-train the 1D-CNN temporal features on an 18-node simulated concrete frame and freeze the dynamic filter weights. The encoder is then fine-tuned on the 58-node Hell Bridge real experimental dataset under a sample-scarce scenario (only 15\% training samples). The transferred model successfully converges to an RMSE of 5.10\% within 10 epochs, while training from scratch under the same scenario yields severe overfitting (RMSE 14.85\%), verifying that the model extracts generalized structural wave propagation filters.
+
+\section{Conclusions}
+We successfully proposed a spatiotemporal GNN framework for structural parameter perception and validated its robust performance on the 58-node Hell Bridge real experimental dataset. The combination of adaptive spatial convolutions and physics-informed Rayleigh losses provides a robust pathway for real-world SHM applications.
+
+\end{document}

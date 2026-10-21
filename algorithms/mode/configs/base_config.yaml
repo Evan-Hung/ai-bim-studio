@@ -1,0 +1,150 @@
+# ============================================================
+# BHM-DT 全局基础配置
+# ============================================================
+
+project:
+  name: "BHM-DT"
+  version: "0.1.0"
+  description: "桥梁健康监测数字孪生系统"
+
+# ----------------------------
+# 物理层配置
+# ----------------------------
+physics:
+  # 混凝土等级 (C30 / C40 / C50)
+  concrete_grade: "C40"
+  # 基准弹性模量 (MPa)
+  E0: 32500.0
+  # 基准抗压强度 (MPa)
+  fc0: 26.8
+  # 基准抗拉强度 (MPa)
+  ft0: 2.39
+  # 基准断裂能 (N/mm)
+  Gf0: 0.12
+  # 基准峰值压应变
+  eps_c0: 0.002
+  # 受拉软化初始形状参数
+  alpha_t0: 1.5
+  # 特征单元尺寸 (mm) - crack-band 正则化
+  h_cb: 50.0
+
+# ----------------------------
+# 冻融退化配置
+# ----------------------------
+degradation:
+  # 弹性模量退化系数
+  a_E: 0.15
+  b_E: 0.50
+  # 抗压强度退化系数
+  a_c: 0.20
+  b_c: 0.50
+  # 抗拉强度退化系数
+  a_t: 0.27
+  b_t: 0.50
+  # 断裂能退化系数
+  a_g: 0.30
+  b_g: 0.50
+  # 峰值应变退化系数
+  a_eps: 0.10
+  b_eps: 0.50
+  # 受拉软化形状参数增长系数
+  a_alpha: 0.02
+  b_alpha: 0.80
+
+# ----------------------------
+# 空间盒形退化场配置
+# ----------------------------
+spatial_field:
+  # 截面宽度方向离散点数
+  nx: 20
+  # 截面高度方向离散点数
+  ny: 20
+  # 边缘等效冻融循环次数 (最大退化)
+  n_eq_edge: 200
+  # 核心区等效冻融循环次数 (最小退化)
+  n_eq_core: 0
+  # 退化场幂次指数 (1=线性, 2=平方, >2=边缘集中)
+  power_exponent: 2.0
+
+# ----------------------------
+# Abaqus 连接配置
+# ----------------------------
+abaqus:
+  # Abaqus Python 可执行路径 (Windows)
+  exe_path: "C:/SIMULIA/Commands/abaqus.bat"
+  # 工作目录
+  work_dir: "data/abaqus_jobs"
+  # inp 模板路径
+  template_inp: "configs/templates/bridge_beam.inp"
+  # CDP 参数表输出路径
+  cdp_output: "data/processed/cdp_tables"
+
+# ----------------------------
+# AI 诊断层配置
+# ----------------------------
+ai:
+  # 可信分类框架
+  classifier: "tabpfn"  # tabpfn / tabm / lightgbm
+  # 保形预测显著性水平
+  alpha_conformal: 0.05
+  # OOD 马氏距离阈值
+  ood_threshold: 3.5
+
+# ----------------------------
+# 视觉检测层配置
+# ----------------------------
+vision:
+  # 检测模型路径
+  model_weights: "data/models/dhf_syolo_crack.pt"
+  # 置信度阈值
+  conf_threshold: 0.45
+  # IoU 阈值
+  iou_threshold: 0.50
+  # 图像像素标定比例 (mm/pixel)
+  mm_per_pixel: 0.15
+  # SAM 模型路径
+  sam_checkpoint: "data/models/sam_vit_h.pth"
+
+# ----------------------------
+# DBN 孪生层配置
+# ----------------------------
+twin:
+  # 时间步离散 (年)
+  time_steps: [1, 5, 10, 20, 50]
+  # 失效概率预警阈值
+  failure_prob_warning: 0.10
+  # SHAP 分析最大特征数
+  shap_max_features: 20
+
+# ----------------------------
+# 报告生成层与大模型智能体配置
+# ----------------------------
+report:
+  # LLM 模型选型（本地部署或云端模型名称）
+  llm_model: "qwen2.5-14b-instruct"
+  # 大模型服务接口类型 (ollama / openai_compatible)
+  llm_provider: "openai_compatible"
+  # API 终端节点
+  api_base: "http://localhost:11434/v1"
+  # API 密钥（本地模型通常填写 'ollama'，云端填写真实 Key）
+  api_key: "ollama"
+  # 大模型温度设置
+  temperature: 0.1
+  # 智能体最大推理轮数
+  agent_max_iterations: 8
+  # 向量数据库路径
+  vector_db: "data/models/jtg_h21_faiss"
+  # 规范文件路径
+  standard_doc: "docs/standards/JTG_T_H21-2011.pdf"
+  # 报告输出目录
+  output_dir: "data/reports"
+  # 检索 top-k
+  retrieval_top_k: 5
+
+# ----------------------------
+# 日志配置
+# ----------------------------
+logging:
+  level: "INFO"
+  log_dir: "logs"
+  rotation: "10 MB"

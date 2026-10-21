@@ -1,0 +1,60 @@
+# ============================================================
+# BHM-DT 桥梁健康监测数字孪生系统 - 依赖清单
+# ============================================================
+
+# 核心科学计算
+numpy>=1.24.0
+scipy>=1.10.0
+pandas>=2.0.0
+scikit-learn>=1.3.0
+
+# 深度学习框架
+torch>=2.0.0
+torchvision>=0.15.0
+
+# 计算机视觉
+ultralytics>=8.0.0        # YOLO / DHF-SYOLO 基础
+opencv-python>=4.8.0
+pillow>=10.0.0
+
+# Segment Anything Model
+# git+https://github.com/facebookresearch/segment-anything.git
+
+# 时序与贝叶斯
+pomegranate>=1.0.0         # 动态贝叶斯网络 (DBN)
+statsmodels>=0.14.0
+pykalman>=0.9.7
+
+# 保形预测
+nonconformist>=2.1.0       # 保形预测 (Conformal Prediction)
+# mapie>=0.7.0             # 备用
+
+# 可解释性
+shap>=0.43.0
+
+# 大模型与 RAG
+transformers>=4.40.0
+langchain>=0.2.0
+langchain-community>=0.2.0
+faiss-cpu>=1.7.4           # 向量数据库 (GPU 版: faiss-gpu)
+# chromadb>=0.4.0          # 备用向量库
+
+# 轻量化有限元 (无 Abaqus 授权时校核)
+scikit-fem>=7.0.0
+
+# 可视化
+matplotlib>=3.7.0
+pyvista>=0.42.0            # 三维物理场渲染
+pyqt5>=5.15.0              # 桌面 GUI
+vtk>=9.2.0
+
+# 工程工具
+tqdm>=4.65.0
+loguru>=0.7.0
+pyyaml>=6.0
+hydra-core>=1.3.0          # 配置管理
+pytest>=7.4.0
+
+# PDF 报告生成
+reportlab>=4.0.0
+fpdf2>=2.7.0

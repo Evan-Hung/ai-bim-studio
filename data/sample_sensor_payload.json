@@ -1,0 +1,21 @@
+{
+  "timestamp": "2026-10-21T16:00:00.000Z",
+  "project_name": "Civil-SHM-Digital-Twin",
+  "node_id": "ACC-01",
+  "location": "2F-South-Beam-Midspan",
+  "sample_rate_hz": 100,
+  "telemetry": {
+    "acceleration_x": 0.042,
+    "acceleration_y": -0.015,
+    "acceleration_z": 9.814,
+    "tilt_angle_deg": 0.08,
+    "strain_ue": 128.5,
+    "temperature_c": 23.4
+  },
+  "damage_indices": {
+    "stiffness_retention_pct": 94.2,
+    "oma_fundamental_freq_hz": 2.45,
+    "dbn_health_state": "HEALTHY",
+    "crack_max_width_mm": 0.05
+  }
+}

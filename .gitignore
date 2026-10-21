@@ -1,0 +1,48 @@
+# Large files and datasets
+*.h5
+*.hdf5
+*.las
+*.laz
+*.pcd
+*.ply
+*.odb
+*.msg
+*.prt
+*.com
+*.env
+*.sta
+*.zip
+*.rar
+*.7z
+*.tar
+*.gz
+*.mp4
+*.avi
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE & Editors
+.vscode/
+.idea/
+.cursor/
+*.swp
+*.swo
+
+# Temporary & Logs
+*.log
+*.tmp
+*.bak
+Thumbs.db
+.DS_Store
