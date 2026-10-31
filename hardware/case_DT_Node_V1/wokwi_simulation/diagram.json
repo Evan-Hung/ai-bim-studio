@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "author": "JunzanLi Digital Twin Lab",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-mpu6050",
+      "id": "mpu",
+      "top": -90,
+      "left": 180,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_status",
+      "top": 120,
+      "left": 220,
+      "attrs": { "color": "cyan", "label": "NET_LINK" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_led",
+      "top": 80,
+      "left": 220,
+      "attrs": { "value": "220" }
+    }
+  ],
+  "connections": [
+    [ "esp:3V3", "mpu:VCC", "red", [ "v0" ] ],
+    [ "esp:GND.1", "mpu:GND", "black", [ "v0" ] ],
+    [ "esp:21", "mpu:SDA", "blue", [ "v0" ] ],
+    [ "esp:22", "mpu:SCL", "gold", [ "v0" ] ],
+    [ "esp:2", "r_led:1", "cyan", [ "v0" ] ],
+    [ "r_led:2", "led_status:A", "cyan", [ "v0" ] ],
+    [ "esp:GND.2", "led_status:C", "black", [ "v0" ] ]
+  ],
+  "dependencies": {}
+}
