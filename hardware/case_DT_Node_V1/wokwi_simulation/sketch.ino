@@ -37,6 +37,12 @@ float currentBatV = 4.12;      // 当前电池电压 (V)
 int currentBatPct = 95;        // 当前电池电量百分比 (%)
 bool isLowBatteryAlarm = false;
 
+// 经纬度定位信息 (北斗 BDS/GPS 双模，默认设定在广州某桥梁测点坐标)
+float currentLat = 23.09124;
+float currentLon = 113.34218;
+float currentAlt = 38.5;       // 距桥面基准高程 (m)
+bool isGpsLocked = true;
+
 // ---------------- 电池电压与电量读取函数 ----------------
 void updateBatteryTelemetry() {
   // 1. 打开 P-MOS 门控开关 (零静态功耗技术)
@@ -168,6 +174,11 @@ void loop() {
     Serial.print(",\"bat_pct\":"); Serial.print(currentBatPct);
     Serial.print(",\"solar_charging\":"); Serial.print(currentBatV > 4.0 ? "true" : "false");
     Serial.print(",\"low_power\":"); Serial.print(isLowBatteryAlarm ? "true" : "false");
+    // 新增：北斗卫星地理定位与桥梁空间锚定数据
+    Serial.print(",\"gps_lock\":"); Serial.print(isGpsLocked ? "true" : "false");
+    Serial.print(",\"lat\":"); Serial.print(currentLat, 5);
+    Serial.print(",\"lon\":"); Serial.print(currentLon, 5);
+    Serial.print(",\"alt\":"); Serial.print(currentAlt, 1);
     Serial.println("}");
   }
 }

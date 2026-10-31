@@ -86,7 +86,12 @@ async def run_mock_generator():
             "bat_v": sim_bat_v,
             "bat_pct": sim_bat_pct,
             "solar_charging": True,
-            "low_power": sim_bat_pct < 20
+            "low_power": sim_bat_pct < 20,
+            "gps_lock": True,
+            "lat": 23.09124,
+            "lon": 113.34218,
+            "alt": 38.5,
+            "bridge_span": "K12+450跨中"
         })
         if connected_clients:
             await asyncio.gather(*[client.send(payload) for client in connected_clients], return_exceptions=True)

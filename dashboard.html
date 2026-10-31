@@ -525,6 +525,7 @@
             <div class="header-info-item">振动传感器数: <span>18 Units</span></div>
             <div class="header-info-item">诊断引擎: <span>1D-CNN + GCN</span></div>
             <div class="header-info-item" id="header-battery">终端电量: <span id="bat-val" style="color: #10b981; font-weight: bold;">🔋 96% (4.12V) · ☀️ 太阳能自供电中</span></div>
+            <div class="header-info-item" id="header-gps">空间定位: <span id="gps-val" style="color: #00f2fe; font-weight: bold;">🛰️ 北斗锁定 (K12+450跨中)</span></div>
             <div class="header-info-item">系统状态: <span id="sys-status-text">正常巡检中</span></div>
         </div>
     </header>
@@ -1170,6 +1171,16 @@
                                     batValElem.style.color = isSolar ? '#10b981' : '#00f2fe';
                                     batValElem.innerHTML = statusHtml;
                                 }
+                            }
+                        }
+                        // 2. 刷新北斗空间定位信息
+                        if (msg.gps_lock !== undefined || msg.lat !== undefined) {
+                            const gpsElem = document.getElementById('gps-val');
+                            if (gpsElem) {
+                                const span = msg.bridge_span || 'K12+450跨中';
+                                const lat = msg.lat ? msg.lat.toFixed(4) : '23.0912';
+                                const lon = msg.lon ? msg.lon.toFixed(4) : '113.3422';
+                                gpsElem.innerHTML = `🛰️ 北斗锁定 (${span} [${lat}, ${lon}])`;
                             }
                         }
                         // 2. 刷新加速度图表波形
