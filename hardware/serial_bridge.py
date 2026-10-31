@@ -72,13 +72,21 @@ async def run_mock_generator():
         ax = 0.8 * math.sin(2 * math.pi * 2.45 * t) + 0.3 * math.sin(2 * math.pi * 8.2 * t)
         ay = 0.5 * math.cos(2 * math.pi * 2.45 * t)
         az = 9.8 + 0.2 * math.sin(2 * math.pi * 1.2 * t)
+        # 模拟电量与太阳能充电状态
+        sim_bat_v = round(4.08 + 0.08 * math.sin(t * 0.1), 2)
+        sim_bat_pct = min(100, max(15, int((sim_bat_v - 3.4) / 0.8 * 100)))
         payload = json.dumps({
+            "type": "TELEMETRY",
             "ts": int(time.time() * 1000),
-            "node_id": "NODE-01-MOCK",
+            "node_id": "DT-NODE-01",
             "ax": round(ax, 3),
             "ay": round(ay, 3),
             "az": round(az, 3),
-            "temp": 24.5
+            "temp": round(24.5 + 0.2 * math.sin(t * 0.05), 1),
+            "bat_v": sim_bat_v,
+            "bat_pct": sim_bat_pct,
+            "solar_charging": True,
+            "low_power": sim_bat_pct < 20
         })
         if connected_clients:
             await asyncio.gather(*[client.send(payload) for client in connected_clients], return_exceptions=True)

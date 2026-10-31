@@ -524,7 +524,8 @@
             <div class="header-info-item">物理节点: <span>24 Nodes</span></div>
             <div class="header-info-item">振动传感器数: <span>18 Units</span></div>
             <div class="header-info-item">诊断引擎: <span>1D-CNN + GCN</span></div>
-            <div class="header-info-item">系统状态: <span>正常巡检中</span></div>
+            <div class="header-info-item" id="header-battery">终端电量: <span id="bat-val" style="color: #10b981; font-weight: bold;">🔋 96% (4.12V) · ☀️ 太阳能自供电中</span></div>
+            <div class="header-info-item">系统状态: <span id="sys-status-text">正常巡检中</span></div>
         </div>
     </header>
 
@@ -1134,10 +1135,60 @@
             }, 8);
         }
 
+        // ---------------- 实时 WebSocket 数据流与终端电量/太阳能充电状态监听 ----------------
+        function initRealtimeWebSocket() {
+            try {
+                const ws = new WebSocket('ws://127.0.0.1:8765');
+                ws.onopen = () => {
+                    console.log('✅ 已成功连接到数字孪生硬件数据中继服务 (ws://127.0.0.1:8765)');
+                    const st = document.getElementById('sys-status-text');
+                    if (st) st.innerHTML = '<span style="color: #00f2fe;">硬件已联调 (100Hz)</span>';
+                };
+                ws.onmessage = (event) => {
+                    try {
+                        const msg = JSON.parse(event.data);
+                        // 1. 刷新电池电量与太阳能充电状态
+                        if (msg.bat_pct !== undefined || msg.bat_v !== undefined) {
+                            const batValElem = document.getElementById('bat-val');
+                            if (batValElem) {
+                                const pct = msg.bat_pct !== undefined ? msg.bat_pct : 95;
+                                const volt = msg.bat_v !== undefined ? msg.bat_v.toFixed(2) : '4.10';
+                                const isSolar = msg.solar_charging !== false;
+                                const isLow = msg.low_power === true || pct < 20;
+
+                                let statusHtml = `🔋 ${pct}% (${volt}V)`;
+                                if (isSolar) {
+                                    statusHtml += ` · <span style="color: #f5af19;">☀️ 太阳能充电中</span>`;
+                                } else {
+                                    statusHtml += ` · <span>锂电池放电中</span>`;
+                                }
+
+                                if (isLow) {
+                                    batValElem.style.color = '#ea384d';
+                                    batValElem.innerHTML = `⚠️ ${pct}% 低电量预警!`;
+                                } else {
+                                    batValElem.style.color = isSolar ? '#10b981' : '#00f2fe';
+                                    batValElem.innerHTML = statusHtml;
+                                }
+                            }
+                        }
+                        // 2. 刷新加速度图表波形
+                        if (msg.ax !== undefined) {
+                            pushNewData(msg.ax, msg.ay !== undefined ? msg.ay : msg.ax * 0.7);
+                        }
+                    } catch(err) {}
+                };
+                ws.onerror = () => {
+                    // 若未启动硬件中继服务，保持静默默认值，不影响离线演示
+                };
+            } catch(e) {}
+        }
+
         // 初始化
         window.onload = () => {
             init3D();
             calculateOverallState();
+            initRealtimeWebSocket();
         };
     </script>
 </body>

@@ -128,7 +128,7 @@
             DT-Node V1.0 <span class="badge">机电3D装配</span>
         </div>
         <div class="hud-desc">
-            微型无线微振动与倾角传感终端实物 3D 渲染，包含高韧性树脂外壳、沉金 PCB 板卡与 M3 螺母紧固结构。
+            微型无线微振动与倾角传感终端实物 3D 渲染，包含顶置单晶硅太阳能自供电板、高韧性树脂外壳、沉金 PCB 板卡与 M3 螺母紧固结构。
         </div>
         <div class="btn-group">
             <button id="btn-assembly" class="active" onclick="setExploded(false)">整机合盖</button>
@@ -226,6 +226,12 @@
                 metalness: 0.2,
                 side: THREE.DoubleSide
             });
+            // 单晶硅太阳能电池板材质 (深蓝偏黑晶圆微光泽)
+            materials.solar = new THREE.MeshStandardMaterial({
+                color: 0x0a192f,
+                roughness: 0.15,
+                metalness: 0.85
+            });
             // PCB 沉金黑油板卡材质
             materials.pcb = new THREE.MeshStandardMaterial({
                 color: 0x0f141c,
@@ -270,6 +276,13 @@
                 topMesh.castShadow = true;
                 topMesh.receiveShadow = true;
                 topMesh.position.set(0, 0, 14); // 初始合盖位置
+
+                // 嵌入式太阳能电池板 (48mm x 32mm x 1.5mm)
+                const solarGeom = new THREE.BoxGeometry(48, 32, 1.2);
+                const solarMesh = new THREE.Mesh(solarGeom, materials.solar);
+                solarMesh.position.set(27, 19, 6.2);
+                topMesh.add(solarMesh);
+
                 scene.add(topMesh);
             });
 

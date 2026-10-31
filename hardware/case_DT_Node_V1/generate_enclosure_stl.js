@@ -1,4 +1,4 @@
-// Node.js 脚本：生成 DT-Node V1.0 传感器的 3D 外壳 STL 文件 (底壳与上盖)
+// Node.js 脚本：生成包含太阳能嵌装槽的 DT-Node V1.0 3D 外壳 STL 文件
 const fs = require('fs');
 const path = require('path');
 
@@ -7,30 +7,27 @@ if (!fs.existsSync(outDir)) {
     fs.mkdirSync(outDir, { recursive: true });
 }
 
-// 辅助几何生成：三维网格（面片列表）
 class Mesh {
     constructor() {
-        this.triangles = []; // 每个元素是 3 个顶点的数组 [[x1,y1,z1], [x2,y2,z2], [x3,y3,z3]]
+        this.triangles = [];
     }
 
     addQuad(v1, v2, v3, v4) {
-        // v1-v2-v3-v4 逆时针
         this.triangles.push([v1, v2, v3]);
         this.triangles.push([v1, v3, v4]);
     }
 
     addBox(x, y, z, dx, dy, dz) {
         const v = [
-            [x, y, z],              // 0
-            [x + dx, y, z],         // 1
-            [x + dx, y + dy, z],    // 2
-            [x, y + dy, z],         // 3
-            [x, y, z + dz],         // 4
-            [x + dx, y, z + dz],    // 5
-            [x + dx, y + dy, z + dz],// 6
-            [x, y + dy, z + dz]     // 7
+            [x, y, z],
+            [x + dx, y, z],
+            [x + dx, y + dy, z],
+            [x, y + dy, z],
+            [x, y, z + dz],
+            [x + dx, y, z + dz],
+            [x + dx, y + dy, z + dz],
+            [x, y + dy, z + dz]
         ];
-        // 6 个面
         this.addQuad(v[0], v[3], v[2], v[1]); // 底面 (Z-)
         this.addQuad(v[4], v[5], v[6], v[7]); // 顶面 (Z+)
         this.addQuad(v[0], v[1], v[5], v[4]); // 前面 (Y-)
@@ -43,7 +40,6 @@ class Mesh {
         let out = `solid ${solidName}\n`;
         for (const tri of this.triangles) {
             const [p1, p2, p3] = tri;
-            // 计算法向量
             const u = [p2[0]-p1[0], p2[1]-p1[1], p2[2]-p1[2]];
             const w = [p3[0]-p1[0], p3[1]-p1[1], p3[2]-p1[2]];
             let nx = u[1]*w[2] - u[2]*w[1];
@@ -66,7 +62,6 @@ class Mesh {
 }
 
 // 1. 生成底壳 (Bottom Enclosure)
-// 外形: 54mm x 38mm x 14mm, 壁厚 2.0mm, 预留内凹容纳 PCB (46mm x 30mm)
 const bottomMesh = new Mesh();
 // 底板
 bottomMesh.addBox(0, 0, 0, 54, 38, 2.0);
@@ -87,23 +82,28 @@ bottomMesh.addBox(0.9, 1.8, 14, 0.9, 34.4, 1.2);
 bottomMesh.addBox(52.2, 1.8, 14, 0.9, 34.4, 1.2);
 
 fs.writeFileSync(path.join(outDir, 'DT_Node_Bottom_Case.stl'), bottomMesh.toStlString('DT_Node_Bottom_Case'));
-console.log('✅ 已生成底壳 STL: DT_Node_Bottom_Case.stl');
+console.log('✅ 已生成更新版底壳 STL: DT_Node_Bottom_Case.stl');
 
-// 2. 生成上盖 (Top Enclosure)
-// 外形: 54mm x 38mm x 6mm, 盖板厚度 2.0mm, 带配合凹槽
+// 2. 生成上盖 (Top Enclosure with Solar Recess 太阳能沉槽)
+// 外形: 54mm x 38mm x 7mm, 顶面带 50mm x 34mm x 2mm 的太阳能板嵌入槽
 const topMesh = new Mesh();
-// 顶盖顶板
-topMesh.addBox(0, 0, 4, 54, 38, 2.0);
-// 四周外沿壁 (从 Z=0 到 Z=4)
+// 顶盖基底 (Z=4 到 Z=7)
+topMesh.addBox(0, 0, 4, 54, 38, 1.2);
+// 太阳能板周围边框 (Z=5.2 到 Z=7.2，形成内嵌保护槽)
+topMesh.addBox(0, 0, 5.2, 54, 2.5, 2.0);              // 前挡沿
+topMesh.addBox(0, 35.5, 5.2, 54, 2.5, 2.0);           // 后挡沿
+topMesh.addBox(0, 2.5, 5.2, 2.5, 33, 2.0);            // 左挡沿
+topMesh.addBox(51.5, 2.5, 5.2, 2.5, 33, 2.0);         // 右挡沿
+// 四周配合侧壁 (从 Z=0 到 Z=4，扣入底壳)
 topMesh.addBox(0, 0, 0, 54, 2.0, 4);
 topMesh.addBox(0, 36, 0, 54, 2.0, 4);
 topMesh.addBox(0, 2, 0, 2.0, 34, 4);
 topMesh.addBox(52, 2, 0, 2.0, 34, 4);
-// 四角螺丝穿孔柱
+// 四角螺丝固定沉头柱
 topMesh.addBox(2, 2, 0, 5, 5, 4);
 topMesh.addBox(47, 2, 0, 5, 5, 4);
 topMesh.addBox(2, 31, 0, 5, 5, 4);
 topMesh.addBox(47, 31, 0, 5, 5, 4);
 
 fs.writeFileSync(path.join(outDir, 'DT_Node_Top_Lid.stl'), topMesh.toStlString('DT_Node_Top_Lid'));
-console.log('✅ 已生成上盖 STL: DT_Node_Top_Lid.stl');
+console.log('✅ 已生成带太阳能沉槽的上盖 STL: DT_Node_Top_Lid.stl');
