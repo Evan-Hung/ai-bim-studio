@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DT-Node V1.0 硬件电路原理图与 PCB 图纸设计总览</title>
+    <style>
+        :root {
+            --bg-primary: #0b111a;
+            --bg-secondary: #131d2b;
+            --bg-card: #1c2738;
+            --accent-cyan: #00f0ff;
+            --accent-green: #00e676;
+            --accent-orange: #ff9100;
+            --accent-red: #ff5252;
+            --accent-gold: #ffd700;
+            --text-main: #f1f5f9;
+            --text-muted: #94a3b8;
+            --border-color: #2b3a4f;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', sans-serif;
+            background-color: var(--bg-primary);
+            color: var(--text-main);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        header {
+            background: linear-gradient(180deg, rgba(11, 17, 26, 0.98), rgba(19, 29, 43, 0.95));
+            border-bottom: 1px solid var(--border-color);
+            padding: 18px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            backdrop-filter: blur(10px);
+        }
+
+        .title-group h1 {
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .badge-rev {
+            background: rgba(0, 240, 255, 0.15);
+            color: var(--accent-cyan);
+            border: 1px solid var(--accent-cyan);
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-weight: 600;
+        }
+
+        .badge-status {
+            background: rgba(0, 230, 118, 0.15);
+            color: var(--accent-green);
+            border: 1px solid var(--accent-green);
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-weight: 600;
+        }
+
+        .nav-tabs {
+            display: flex;
+            gap: 8px;
+            background: rgba(15, 23, 42, 0.6);
+            padding: 4px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+        }
+
+        .tab-btn {
+            background: transparent;
+            color: var(--text-muted);
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .tab-btn.active {
+            background: var(--accent-cyan);
+            color: #000;
+            font-weight: 600;
+            box-shadow: 0 0 12px rgba(0, 240, 255, 0.4);
+        }
+
+        .container {
+            max-width: 1440px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        .tab-pane {
+            display: none;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .tab-pane.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+            margin-bottom: 24px;
+        }
+
+        .card-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(28, 39, 56, 0.7);
+        }
+
+        .card-header h2 {
+            font-size: 16px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .blueprint-container {
+            position: relative;
+            background: #080d14;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 24px;
+            overflow: hidden;
+        }
+
+        .blueprint-img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 8px;
+            box-shadow: 0 0 35px rgba(0, 240, 255, 0.2);
+            border: 1px solid rgba(0, 240, 255, 0.35);
+            transition: transform 0.3s ease;
+            cursor: zoom-in;
+        }
+
+        .blocks-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .block-card {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 18px;
+            position: relative;
+            transition: all 0.2s ease;
+        }
+
+        .block-card:hover {
+            border-color: var(--accent-cyan);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 240, 255, 0.1);
+        }
+
+        .block-title {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--accent-cyan);
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .block-chips {
+            font-size: 11px;
+            background: rgba(255, 255, 255, 0.08);
+            padding: 2px 8px;
+            border-radius: 4px;
+            color: var(--accent-gold);
+        }
+
+        .block-desc {
+            font-size: 13px;
+            color: var(--text-muted);
+            margin-bottom: 12px;
+        }
+
+        .pin-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+
+        .pin-table th, .pin-table td {
+            padding: 6px 10px;
+            text-align: left;
+            border-bottom: 1px solid rgba(255,255,255,0.06);
+        }
+
+        .pin-table th {
+            color: var(--text-muted);
+            font-weight: 500;
+            background: rgba(15, 23, 42, 0.4);
+        }
+
+        .pin-table code {
+            color: var(--accent-cyan);
+            background: rgba(0, 240, 255, 0.1);
+            padding: 2px 4px;
+            border-radius: 3px;
+            font-family: Consolas, monospace;
+        }
+
+        .pcb-visualizer {
+            display: flex;
+            gap: 24px;
+            align-items: flex-start;
+        }
+
+        .pcb-board-view {
+            flex: 1;
+            background: #090d16;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .pcb-sidebar {
+            width: 380px;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 18px;
+        }
+
+        .board-svg {
+            background: #111a26;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+            border-radius: 6px;
+        }
+
+        .btn-action {
+            background: rgba(0, 240, 255, 0.15);
+            border: 1px solid var(--accent-cyan);
+            color: var(--accent-cyan);
+            padding: 8px 14px;
+            border-radius: 6px;
+            font-size: 12px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+
+        .btn-action:hover {
+            background: var(--accent-cyan);
+            color: #000;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="title-group">
+            <h1>⚡ DT-Node V1.0 硬件电路原理图与 PCB 图纸设计总览</h1>
+            <span class="badge-rev">REV 1.0 (生产发布版)</span>
+            <span class="badge-status">✅ SMT & 3D 打印已验证</span>
+        </div>
+        <div class="nav-tabs">
+            <button class="tab-btn active" onclick="switchTab('blueprint')">📐 综合工程图纸 (CAD Blueprint)</button>
+            <button class="tab-btn" onclick="switchTab('schematic')">⚡ 原理图分块详析 (Schematic Blocks)</button>
+            <button class="tab-btn" onclick="switchTab('pcb')">🖨️ PCB 布局与布线 (Layout & Traces)</button>
+            <button class="tab-btn" onclick="switchTab('bom')">📋 嘉立创 SMT 生产 BOM</button>
+        </div>
+    </header>
+
+    <div class="container">
+
+        <!-- TAB 1: 综合工程图纸 (CAD Blueprint) -->
+        <div id="tab-blueprint" class="tab-pane active">
+            <div class="card">
+                <div class="card-header">
+                    <h2>📐 DT-Node V1.0 电路原理图与 PCB 制板工程蓝图 (300 DPI 矢量重构)</h2>
+                    <div>
+                        <a class="btn-action" href="dt_node_v1_schematic_pcb_blueprint.jpg" target="_blank">🔍 查看原始大图 (全屏缩放)</a>
+                    </div>
+                </div>
+                <div class="blueprint-container">
+                    <img src="dt_node_v1_schematic_pcb_blueprint.jpg" class="blueprint-img" id="blueprint-img" alt="DT-Node V1.0 Schematic and PCB Blueprint" onclick="toggleZoom(this)">
+                </div>
+                <div style="padding:15px 20px; font-size:13px; color:var(--text-muted); border-top:1px solid var(--border-color); display:flex; justify-content:space-between;">
+                    <span>提示：点击图纸可快速局部放大，右上方可一键在新标签页全屏查看原始 100% 细节。</span>
+                    <span>图幅：ANSI B / A3 Landscape | 比例：1:1 | 适用：立创EDA / KiCad 8.0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: 原理图分块详析 -->
+        <div id="tab-schematic" class="tab-pane">
+            <div class="card">
+                <div class="card-header">
+                    <h2>⚡ 电路原理图 6 大核心功能区块电气设计</h2>
+                    <span style="font-size:12px; color:var(--accent-cyan);">双向自适应微能采集 + 零静态功耗电量检测 + 1PPS微秒同步</span>
+                </div>
+                <div style="padding:20px;">
+                    <div class="blocks-grid">
+
+                        <!-- Block 1 -->
+                        <div class="block-card">
+                            <div class="block-title">
+                                <span>A. 太阳能微能收集与自适应充电 (CN3065)</span>
+                                <span class="block-chips">U5: CN3065 / D2: SS14</span>
+                            </div>
+                            <div class="block-desc">
+                                专为微型单晶硅光伏设计的弱光恒压自适应跟踪充电电路，具备内部自适应电流跟踪防崩溃环路与夜间防反向漏电肖特基。
+                            </div>
+                            <table class="pin-table">
+                                <tr><th>引脚/网络</th><th>电气参数</th><th>功能说明</th></tr>
+                                <tr><td><code>VIN (Pin 4)</code></td><td>4.4V ~ 6.0V</td><td>接太阳能正极 (经 SS14) 与 Type-C VBUS</td></tr>
+                                <tr><td><code>ISET (Pin 2)</code></td><td>R7 = 3.6 kΩ</td><td>设定恒流充电电流为 250mA (适配 0.5W 太阳能板)</td></tr>
+                                <tr><td><code>BAT (Pin 3)</code></td><td>4.2V Max</td><td>直连 3.7V 聚合物锂电池正极 (800mAh)</td></tr>
+                                <tr><td><code>CHRG / DONE</code></td><td>LED1/LED2</td><td>红灯充电中，绿灯充满自停</td></tr>
+                            </table>
+                        </div>
+
+                        <!-- Block 2 -->
+                        <div class="block-card">
+                            <div class="block-title">
+                                <span>B. 超低静态功耗 3.3V LDO 稳压供电</span>
+                                <span class="block-chips">U4: ME6211C33M5G</span>
+                            </div>
+                            <div class="block-desc">
+                                将 3.0V~4.2V 电池电压转化为超干净 3.3V 系统电源，静态电流仅 40uA，PSRR 高达 75dB，彻底消除 Wi-Fi 脉冲发射纹波。
+                            </div>
+                            <table class="pin-table">
+                                <tr><th>引脚/网络</th><th>电气参数</th><th>功能说明</th></tr>
+                                <tr><td><code>VIN (Pin 1)</code></td><td>VBAT 3.0V~4.2V</td><td>输入并联 10uF 陶瓷电容 + 0.1uF 高频去耦</td></tr>
+                                <tr><td><code>EN (Pin 3)</code></td><td>高电平有效</td><td>直连 VIN 保证上电自启动</td></tr>
+                                <tr><td><code>VOUT (Pin 5)</code></td><td>3.3V ±1% (500mA)</td><td>输出接 10uF + 0.1uF 钽电容/陶瓷电容网络</td></tr>
+                                <tr><td><code>GND (Pin 2)</code></td><td>0V</td><td>直接打双地孔接入底层大面积地平面</td></tr>
+                            </table>
+                        </div>
+
+                        <!-- Block 3 -->
+                        <div class="block-card">
+                            <div class="block-title">
+                                <span>C. 零静态漏电 P-MOS 电池电量检测</span>
+                                <span class="block-chips">Q1: SI2301 / R1, R2: 100k 1%</span>
+                            </div>
+                            <div class="block-desc">
+                                独创 P-MOS 高边门控分压网络。平时彻底阻断分压支路回路，静态漏电从 150uA 降至 &lt; 0.1uA，仅采样瞬间导通 1ms。
+                            </div>
+                            <table class="pin-table">
+                                <tr><th>引脚/网络</th><th>电气参数</th><th>功能说明</th></tr>
+                                <tr><td><code>Q1 Source</code></td><td>VBAT</td><td>P-MOS 源极接锂电池正极</td></tr>
+                                <tr><td><code>GPIO1 (ADC_EN)</code></td><td>3.3V 门控脉冲</td><td>平时拉高休眠；采样时拉低导通 Q1 (1ms)</td></tr>
+                                <tr><td><code>ADC_SENSE</code></td><td>0V ~ 2.1V</td><td>中点分压: Vbat = Vadc × 2 (经 0.1uF 滤波)</td></tr>
+                                <tr><td><code>GPIO2 (ADC1_CH1)</code></td><td>ESP32 ADC</td><td>12-bit 高精度逐次逼近 ADC 采样</td></tr>
+                            </table>
+                        </div>
+
+                        <!-- Block 4 -->
+                        <div class="block-card">
+                            <div class="block-title">
+                                <span>D. ESP32-S3 双核主控与自动下载</span>
+                                <span class="block-chips">U1: ESP32-S3 / U6: CH340N</span>
+                            </div>
+                            <div class="block-desc">
+                                Xtensa 双核 240MHz 处理器，板载 8MB Flash + 2MB PSRAM，支持 2.4GHz Wi-Fi 与蓝牙 5.0，集成 CH340N 自动烧录电路。
+                            </div>
+                            <table class="pin-table">
+                                <tr><th>引脚/网络</th><th>连接目标</th><th>功能说明</th></tr>
+                                <tr><td><code>USB D+ / D-</code></td><td>Type-C 沉板母座</td><td>经 USBLC6-2SC6 ESD 防护芯片接入 CH340N</td></tr>
+                                <tr><td><code>TXD0 / RXD0</code></td><td>CH340N TX/RX</td><td>串口自动烧录与 115200 波特率调试</td></tr>
+                                <tr><td><code>DTR / RTS</code></td><td>S8050 双三极管</td><td>自动切换 BOOT (GPIO0) 与 EN 复位下载</td></tr>
+                                <tr><td><code>ANT Keep-out</code></td><td>板边净空</td><td>天线下方禁止走线与铺铜，保障 RF 辐射</td></tr>
+                            </table>
+                        </div>
+
+                        <!-- Block 5 -->
+                        <div class="block-card">
+                            <div class="block-title">
+                                <span>E. 微振动感知与硬件中断唤醒 (MPU6050)</span>
+                                <span class="block-chips">U2: MPU-6050 (QFN-24)</span>
+                            </div>
+                            <div class="block-desc">
+                                采集桥梁三轴微振加速度与倾角数据。内置运动检测中断引擎，重车过桥时由 INT 引脚纳秒级触发 ESP32 深度休眠唤醒。
+                            </div>
+                            <table class="pin-table">
+                                <tr><th>引脚/网络</th><th>连接目标</th><th>功能说明</th></tr>
+                                <tr><td><code>SDA / SCL</code></td><td>GPIO8 / GPIO9</td><td>标准 I2C 总线，外挂 4.7 kΩ 上拉电阻</td></tr>
+                                <tr><td><code>INT (Pin 12)</code></td><td>GPIO4 (RTC_EXT0)</td><td>强迫振动事件触发中断唤醒 (Event-Triggered)</td></tr>
+                                <tr><td><code>AD0 (Pin 9)</code></td><td>GND</td><td>硬件 I2C 设备地址设为 0x68</td></tr>
+                                <tr><td><code>REGOUT</code></td><td>0.1uF to GND</td><td>内部核心稳压去耦滤波</td></tr>
+                            </table>
+                        </div>
+
+                        <!-- Block 6 -->
+                        <div class="block-card">
+                            <div class="block-title">
+                                <span>F. 北斗双模定位与 1PPS 微秒时钟同步</span>
+                                <span class="block-chips">U3: ATGM336H / ANT1: 12x12 陶瓷天线</span>
+                            </div>
+                            <div class="block-desc">
+                                北斗 BDS + GPS 双模定位单元，自动输出桥梁绝对空间工程桩号；1PPS 秒脉冲实现全桥多节点 &lt; 100us 硬件时钟硬同步。
+                            </div>
+                            <table class="pin-table">
+                                <tr><th>引脚/网络</th><th>连接目标</th><th>功能说明</th></tr>
+                                <tr><td><code>TXD1 / RXD1</code></td><td>GPIO17 / GPIO18</td><td>9600 波特率标准 NMEA-0183 经纬度数据流</td></tr>
+                                <tr><td><code>1PPS (Pin 4)</code></td><td>GPIO5 (Timer Cap)</td><td>硬件秒脉冲硬中断，补偿晶振温漂与相位旋转</td></tr>
+                                <tr><td><code>RF_IN</code></td><td>50Ω 微带走线</td><td>阻抗匹配接入板载 12x12mm 高增益无源陶瓷天线</td></tr>
+                                <tr><td><code>PWR_CTRL</code></td><td>GPIO6 (P-MOS)</td><td>卫星定位完成后彻底切断供电，省电 15mA</td></tr>
+                            </table>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: PCB 布局与布线 -->
+        <div id="tab-pcb" class="tab-pane">
+            <div class="card">
+                <div class="card-header">
+                    <h2>🖨️ PCB 物理布局与叠层布线规程 (48.0 mm × 32.0 mm)</h2>
+                    <span style="font-size:12px; color:var(--accent-green);">沉金 ENIG | 双层/四层 FR-4 | 工业级防水紧凑封装</span>
+                </div>
+                <div style="padding:24px;">
+                    <div class="pcb-visualizer">
+                        <div class="pcb-board-view">
+                            <svg class="board-svg" width="576" height="384" viewBox="0 0 480 320" xmlns="http://www.w3.org/2000/svg">
+                                <!-- Board Outline -->
+                                <rect x="5" y="5" width="470" height="310" rx="25" fill="#141e2a" stroke="#ffd700" stroke-width="2"/>
+                                
+                                <!-- Mounting Holes M3 -->
+                                <circle cx="35" cy="35" r="16" fill="none" stroke="#ffd700" stroke-width="4"/>
+                                <circle cx="35" cy="35" r="12" fill="#0b111a"/>
+                                <circle cx="445" cy="35" r="16" fill="none" stroke="#ffd700" stroke-width="4"/>
+                                <circle cx="445" cy="35" r="12" fill="#0b111a"/>
+                                <circle cx="35" cy="285" r="16" fill="none" stroke="#ffd700" stroke-width="4"/>
+                                <circle cx="35" cy="285" r="12" fill="#0b111a"/>
+                                <circle cx="445" cy="285" r="16" fill="none" stroke="#ffd700" stroke-width="4"/>
+                                <circle cx="445" cy="285" r="12" fill="#0b111a"/>
+
+                                <!-- RF Antenna Keepout Zone -->
+                                <rect x="330" y="20" width="130" height="90" rx="6" fill="rgba(255, 145, 0, 0.12)" stroke="#ff9100" stroke-width="1.5" stroke-dasharray="4,4"/>
+                                <text x="345" y="45" fill="#ff9100" font-size="10" font-weight="bold">RF KEEP-OUT ZONE</text>
+                                <text x="350" y="60" fill="#94a3b8" font-size="8">天线区域底层净空无铜</text>
+
+                                <!-- Traces (Top Layer Red) -->
+                                <path d="M 50 160 L 100 160 L 120 180 L 160 180" stroke="#ff5252" stroke-width="2" fill="none" opacity="0.7"/>
+                                <path d="M 80 90 L 100 90 L 120 70 L 180 70" stroke="#00e676" stroke-width="2.5" fill="none" opacity="0.8"/>
+                                <path d="M 120 155 L 140 155 L 155 155" stroke="#00f0ff" stroke-width="2" fill="none" opacity="0.7"/>
+                                <path d="M 220 235 L 260 235 L 280 210" stroke="#ffd700" stroke-width="1.5" fill="none" opacity="0.7"/>
+
+                                <!-- ESP32-S3 Module -->
+                                <rect x="260" y="80" width="170" height="180" rx="4" fill="#1e2c3f" stroke="#00f0ff" stroke-width="1.5"/>
+                                <text x="285" y="160" fill="#ffffff" font-size="14" font-weight="bold">ESP32-S3</text>
+                                <text x="280" y="180" fill="#94a3b8" font-size="10">WROOM-1-N8R2</text>
+                                <rect x="395" y="90" width="25" height="160" fill="#d97706" opacity="0.8" rx="2"/>
+
+                                <!-- Solar & Battery Connector -->
+                                <rect x="25" y="70" width="55" height="40" rx="3" fill="#2d3b4f" stroke="#ffffff" stroke-width="1"/>
+                                <text x="30" y="95" fill="#ffffff" font-size="9" font-weight="bold">J2: SOLAR</text>
+
+                                <!-- CN3065 Charger -->
+                                <rect x="95" y="70" width="45" height="40" rx="3" fill="#1b2a3c" stroke="#00e676" stroke-width="1"/>
+                                <text x="100" y="95" fill="#00e676" font-size="9" font-weight="bold">CN3065</text>
+
+                                <!-- Type-C Port -->
+                                <rect x="20" y="135" width="65" height="50" rx="4" fill="#3a4b62" stroke="#ffd700" stroke-width="1.5"/>
+                                <text x="28" y="165" fill="#ffffff" font-size="10" font-weight="bold">TYPE-C</text>
+
+                                <!-- LDO ME6211 -->
+                                <rect x="100" y="140" width="40" height="35" rx="2" fill="#1b2a3c" stroke="#00f0ff" stroke-width="1"/>
+                                <text x="105" y="162" fill="#00f0ff" font-size="9">ME6211</text>
+
+                                <!-- P-MOS Battery Sense -->
+                                <rect x="155" y="140" width="35" height="35" rx="2" fill="#1b2a3c" stroke="#ff9100" stroke-width="1"/>
+                                <text x="158" y="162" fill="#ff9100" font-size="8">P-MOS</text>
+
+                                <!-- MPU-6050 Accelerometer -->
+                                <rect x="170" y="210" width="50" height="50" rx="3" fill="#1b2a3c" stroke="#ff5252" stroke-width="1.5"/>
+                                <text x="175" y="235" fill="#ff5252" font-size="9" font-weight="bold">MPU6050</text>
+                                <text x="178" y="250" fill="#94a3b8" font-size="8">三轴微振</text>
+
+                                <!-- ATGM336H GPS & Antenna -->
+                                <rect x="75" y="210" width="75" height="70" rx="4" fill="#203348" stroke="#38bdf8" stroke-width="1"/>
+                                <text x="85" y="240" fill="#38bdf8" font-size="10" font-weight="bold">ATGM336H</text>
+                                <text x="85" y="255" fill="#94a3b8" font-size="8">北斗+1PPS</text>
+
+                                <!-- Indicator LEDs -->
+                                <circle cx="150" cy="80" r="5" fill="#ff5252" stroke="#fff" stroke-width="0.5"/>
+                                <circle cx="150" cy="95" r="5" fill="#00e676" stroke="#fff" stroke-width="0.5"/>
+                                <circle cx="170" cy="88" r="5" fill="#00f0ff" stroke="#fff" stroke-width="0.5"/>
+                                <text x="180" y="92" fill="#94a3b8" font-size="8">CHG/STDBY/RUN</text>
+
+                                <!-- Silk Title -->
+                                <text x="30" y="25" fill="#ffd700" font-size="12" font-weight="bold">DT-NODE V1.0 (SHM-TWIN)</text>
+                            </svg>
+                            <div style="margin-top:14px; font-size:12px; color:var(--text-muted);">
+                                实物规格：48.0 mm × 32.0 mm | 四角 M3 螺丝孔位 (孔距 41.0 mm × 25.0 mm)
+                            </div>
+                        </div>
+
+                        <div class="pcb-sidebar">
+                            <h3 style="font-size:14px; color:var(--accent-cyan); margin-bottom:12px;">📏 关键走线与布局设计规范</h3>
+                            <ul style="font-size:12px; color:var(--text-muted); line-height:1.8; padding-left:16px;">
+                                <li><strong>电源主干走线</strong>：太阳能充电输入与电池输出干线线宽 &ge; 0.6 mm (24 mil)，过孔孔径 &ge; 0.4 mm。</li>
+                                <li><strong>射频净空保障</strong>：板载天线下方 13mm × 9mm 区域所有走线层及覆铜彻底禁止，避免降低 Wi-Fi 辐射灵敏度。</li>
+                                <li><strong>星型模拟与数字地</strong>：MPU6050 模拟地与数字地在芯片下方单点汇聚并打密集盲孔直连底层大地平面。</li>
+                                <li><strong>去耦电容就近原则</strong>：C1, C2, C5 等高频去耦电容与各芯片电源引脚距离 &le; 1.5 mm。</li>
+                                <li><strong>时钟同步 1PPS 走线</strong>：ATGM336H 1PPS 引脚至 ESP32 GPIO5 走线包地屏蔽，防止工频噪声串扰。</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: BOM 生产清单 -->
+        <div id="tab-bom" class="tab-pane">
+            <div class="card">
+                <div class="card-header">
+                    <h2>📋 嘉立创 SMT 生产 BOM 清单 (精准匹配 LCSC 元器件编号)</h2>
+                    <a class="btn-action" href="BOM_DT_Node_V1_LCSC.csv" download>📥 导出 BOM 表格 (.CSV)</a>
+                </div>
+                <div style="padding:20px; overflow-x:auto;">
+                    <table class="pin-table" style="font-size:12px;">
+                        <thead>
+                            <tr>
+                                <th>序号</th><th>位号 (Designator)</th><th>元器件型号</th><th>封装规格</th><th>立创商城编号 (LCSC)</th><th>用量</th><th>功能与电气描述</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>1</td><td><code>U1</code></td><td>ESP32-S3-WROOM-1-N8R2</td><td>SMD-Module</td><td><strong>C2913203</strong></td><td>1</td><td>主控双核微处理器 (240MHz/WiFi/BLE)</td></tr>
+                            <tr><td>2</td><td><code>U2</code></td><td>MPU-6050</td><td>QFN-24_4x4mm</td><td><strong>C24112</strong></td><td>1</td><td>六轴微震动与陀螺仪传感器 (运动中断唤醒)</td></tr>
+                            <tr><td>3</td><td><code>U3</code></td><td>ATGM336H-5N31</td><td>QFN-24_9.7x10mm</td><td><strong>C90983</strong></td><td>1</td><td>北斗BDS+GPS双模低功耗卫星定位芯片</td></tr>
+                            <tr><td>4</td><td><code>U4</code></td><td>ME6211C33M5G</td><td>SOT-23-5</td><td><strong>C82942</strong></td><td>1</td><td>超低静态40uA低压差3.3V稳压LDO (500mA)</td></tr>
+                            <tr><td>5</td><td><code>U5</code></td><td>CN3065</td><td>SOP-8</td><td><strong>C80389</strong></td><td>1</td><td>专用太阳能自适应单节锂电充电IC</td></tr>
+                            <tr><td>6</td><td><code>U6</code></td><td>CH340N</td><td>SOP-8</td><td><strong>C2977777</strong></td><td>1</td><td>免外部晶振USB转串口芯片</td></tr>
+                            <tr><td>7</td><td><code>ANT1</code></td><td>12x12mm GPS/BDS陶瓷天线</td><td>SMD Patch</td><td><strong>C2895245</strong></td><td>1</td><td>微型高增益无源北斗定位天线</td></tr>
+                            <tr><td>8</td><td><code>Q1, Q2</code></td><td>SI2301EDS</td><td>SOT-23</td><td><strong>C10487</strong></td><td>2</td><td>P-MOS管 (电量采集与GPS零漏电门控)</td></tr>
+                            <tr><td>9</td><td><code>Q3, Q4</code></td><td>S8050</td><td>SOT-23</td><td><strong>C2146</strong></td><td>2</td><td>自动下载复位与烧录三极管</td></tr>
+                            <tr><td>10</td><td><code>D1</code></td><td>USBLC6-2SC6</td><td>SOT-23-6</td><td><strong>C7519</strong></td><td>1</td><td>USB接口双路静电ESD防护芯片</td></tr>
+                            <tr><td>11</td><td><code>D2</code></td><td>SS14</td><td>SMA</td><td><strong>C14998</strong></td><td>1</td><td>太阳能防夜间反向漏电肖特基二极管</td></tr>
+                            <tr><td>12</td><td><code>J1</code></td><td>Type-C 16P Waterproof</td><td>SMD沉板</td><td><strong>C2907481</strong></td><td>1</td><td>IP68防水硅胶圈Type-C母座</td></tr>
+                            <tr><td>13</td><td><code>J2</code></td><td>PH2.0-2P-SMD</td><td>SMD</td><td><strong>C145989</strong></td><td>1</td><td>太阳能板快速插拔插座</td></tr>
+                            <tr><td>14</td><td><code>R1, R2</code></td><td>100k 1% 精密电阻</td><td>0402</td><td><strong>C25744</strong></td><td>2</td><td>高精度电池分压采样电阻</td></tr>
+                            <tr><td>15</td><td><code>R7</code></td><td>3.6k 1% 电流设定</td><td>0402</td><td><strong>C25895</strong></td><td>1</td><td>CN3065太阳能充电电流设定(250mA)</td></tr>
+                            <tr><td>16</td><td><code>C1~C4</code></td><td>10uF 10V X5R</td><td>0603</td><td><strong>C15849</strong></td><td>4</td><td>电源输入/输出滤波电容</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
+
+            const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick').includes(tabId));
+            if (targetBtn) targetBtn.classList.add('active');
+
+            const targetPane = document.getElementById('tab-' + tabId);
+            if (targetPane) targetPane.classList.add('active');
+        }
+
+        let isZoomed = false;
+        function toggleZoom(img) {
+            if (!isZoomed) {
+                img.style.transform = 'scale(1.8)';
+                img.style.cursor = 'zoom-out';
+                isZoomed = true;
+            } else {
+                img.style.transform = 'scale(1)';
+                img.style.cursor = 'zoom-in';
+                isZoomed = false;
+            }
+        }
+    </script>
+</body>
+</html>
