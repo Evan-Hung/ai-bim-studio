@@ -317,12 +317,15 @@
             <div class="card">
                 <div class="card-header">
                     <h2>📐 DT-Node V1.0 电路原理图与 PCB 制板工程蓝图 (300 DPI 矢量重构)</h2>
-                    <div>
-                        <a class="btn-action" href="dt_node_v1_schematic_pcb_blueprint.jpg" target="_blank">🔍 查看原始大图 (全屏缩放)</a>
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <a class="btn-action" href="cad_drawings/DT_Node_V1_PCB_Assembly_CAD.dxf" download>📄 下载 AutoCAD PCB图 (.DXF)</a>
+                        <a class="btn-action" href="cad_drawings/DT_Node_V1_Enclosure_Mechanical_CAD.dxf" download>📄 下载 外壳机械CAD (.DXF)</a>
+                        <a class="btn-action" href="cad_drawings/DT_Node_V1_Gerber_RS274X.zip" download>📦 嘉立创 Gerber 生产包</a>
+                        <a class="btn-action" href="dt_node_v1_schematic_pcb_blueprint.jpg" target="_blank">🔍 全屏查看原图</a>
                     </div>
                 </div>
                 <div class="blueprint-container">
-                    <img src="dt_node_v1_schematic_pcb_blueprint.jpg" class="blueprint-img" id="blueprint-img" alt="DT-Node V1.0 Schematic and PCB Blueprint" onclick="toggleZoom(this)">
+                    <img src="dt_node_v1_schematic_pcb_blueprint.jpg" onerror="this.onerror=null; this.src='hardware/case_DT_Node_V1/images/dt_node_v1_schematic_pcb_blueprint.jpg';" class="blueprint-img" id="blueprint-img" alt="DT-Node V1.0 Schematic and PCB Blueprint" onclick="toggleZoom(this)">
                 </div>
                 <div style="padding:15px 20px; font-size:13px; color:var(--text-muted); border-top:1px solid var(--border-color); display:flex; justify-content:space-between;">
                     <span>提示：点击图纸可快速局部放大，右上方可一键在新标签页全屏查看原始 100% 细节。</span>
