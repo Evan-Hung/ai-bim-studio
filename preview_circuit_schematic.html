@@ -318,10 +318,11 @@
                 <div class="card-header">
                     <h2>📐 DT-Node V1.0 电路原理图与 PCB 制板工程蓝图 (300 DPI 矢量重构)</h2>
                     <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                        <a class="btn-action" style="background:rgba(0,240,255,0.25); border-color:var(--accent-cyan); color:#fff; font-weight:bold;" href="DT_Node_V1_Schematic_and_PCB_Master.dxf" download>⭐ 下载本蓝图 AutoCAD 矢量源文件 (.DXF / 可存DWG)</a>
-                        <a class="btn-action" href="cad_drawings/DT_Node_V1_PCB_Assembly_CAD.dxf" download>📄 下载 AutoCAD PCB图 (.DXF)</a>
-                        <a class="btn-action" href="cad_drawings/DT_Node_V1_Enclosure_Mechanical_CAD.dxf" download>📄 下载 外壳机械CAD (.DXF)</a>
-                        <a class="btn-action" href="cad_drawings/DT_Node_V1_Gerber_RS274X.zip" download>📦 嘉立创 Gerber 生产包</a>
+                        <a class="btn-action" style="background:rgba(56,189,248,0.3); border-color:#38bdf8; color:#fff; font-weight:bold;" href="kicad_project/DT_Node_V1.kicad_pro" download>🟦 KiCad 10 原生工程 (.kicad_pro)</a>
+                        <a class="btn-action" style="background:rgba(0,240,255,0.25); border-color:var(--accent-cyan); color:#fff; font-weight:bold;" href="DT_Node_V1_Schematic_and_PCB_Master.dxf" download>⭐ AutoCAD 矢量图纸 (.DXF)</a>
+                        <a class="btn-action" href="kicad_project/DT_Node_V1_PCBA_3D.step" download>📦 3D STEP 实体机械模型</a>
+                        <a class="btn-action" href="kicad_project/DT_Node_V1_PCB_Layout.pdf" target="_blank">📄 KiCad PCB 矢量图纸 (PDF)</a>
+                        <a class="btn-action" href="kicad_project/DT_Node_V1_Gerbers_KiCad10.zip" download>🏭 KiCad 10 Gerber生产包</a>
                         <a class="btn-action" href="dt_node_v1_schematic_pcb_blueprint.jpg" target="_blank">🔍 全屏查看原图</a>
                     </div>
                 </div>
@@ -330,7 +331,25 @@
                 </div>
                 <div style="padding:15px 20px; font-size:13px; color:var(--text-muted); border-top:1px solid var(--border-color); display:flex; justify-content:space-between;">
                     <span>提示：点击图纸可快速局部放大，右上方可一键在新标签页全屏查看原始 100% 细节。</span>
-                    <span>图幅：ANSI B / A3 Landscape | 比例：1:1 | 适用：立创EDA / KiCad 8.0</span>
+                    <span>图幅：ANSI B / A3 Landscape | 比例：1:1 | 适用：立创EDA / KiCad 10.0</span>
+                </div>
+            </div>
+
+            <!-- KiCad 10 3D 光线追踪实物渲染展示 -->
+            <div class="card" style="margin-top:20px;">
+                <div class="card-header">
+                    <h2>🖥️ KiCad 10 原生 3D 光线追踪实机渲染 (Raytraced Hardware View)</h2>
+                    <span style="font-size:12px; color:var(--accent-green);">调用本地 KiCad 10.0.8 引擎高保真光追渲染 (48x32mm 沉金板)</span>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px; padding:20px; background:#080d14;">
+                    <div style="text-align:center;">
+                        <h4 style="font-size:13px; color:var(--accent-cyan); margin-bottom:10px;">三维等轴测视角 (Isometric 3D View)</h4>
+                        <img src="DT_Node_V1_3D_Isometric.png" style="max-width:100%; border-radius:6px; border:1px solid var(--border-color); box-shadow:0 4px 15px rgba(0,0,0,0.4);" alt="KiCad 10 3D Isometric View">
+                    </div>
+                    <div style="text-align:center;">
+                        <h4 style="font-size:13px; color:var(--accent-cyan); margin-bottom:10px;">俯视装配视角 (Top Orthogonal View)</h4>
+                        <img src="DT_Node_V1_3D_Top.png" style="max-width:100%; border-radius:6px; border:1px solid var(--border-color); box-shadow:0 4px 15px rgba(0,0,0,0.4);" alt="KiCad 10 3D Top View">
+                    </div>
                 </div>
             </div>
         </div>

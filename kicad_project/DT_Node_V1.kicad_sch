@@ -1,0 +1,92 @@
+(kicad_sch
+	(version 20250114)
+	(generator "eeschema")
+	(generator_version "10.0")
+	(uuid "ca8bc07e-0a4c-4108-bbaf-bc3cbde623d1")
+	(paper "A3")
+	(title_block
+		(title "DT-Node V1.0 - Bridge SHM Digital Twin Sensing Node")
+		(date "2026-11-08")
+		(rev "V1.0")
+		(company "Li Junzan Lab - Digital Twin Center")
+		(comment 1 "Dual-Input Solar & Type-C Power, Zero-Quiescent Fuel Gauge")
+		(comment 2 "ESP32-S3 Dual-Core 240MHz, MPU-6050 OMA, BDS/GPS 1PPS Sync")
+	)
+
+	(wire (pts (xy 40 50) (xy 65 50)) (stroke (width 0.15) (type solid)))
+	(wire (pts (xy 65 50) (xy 65 60)) (stroke (width 0.15) (type solid)))
+	(label "SOLAR_IN" (at 45 49 0) (fields_autoplaced yes)
+		(effects (font (size 1.2 1.2)) (justify left bottom))
+	)
+
+	(wire (pts (xy 80 50) (xy 110 50)) (stroke (width 0.15) (type solid)))
+	(label "VBAT" (at 90 49 0) (fields_autoplaced yes)
+		(effects (font (size 1.2 1.2)) (justify left bottom))
+	)
+
+	(wire (pts (xy 110 50) (xy 135 50)) (stroke (width 0.15) (type solid)))
+	(wire (pts (xy 135 50) (xy 155 50)) (stroke (width 0.15) (type solid)))
+	(label "+3.3V" (at 140 49 0) (fields_autoplaced yes)
+		(effects (font (size 1.2 1.2)) (justify left bottom))
+	)
+
+	(wire (pts (xy 180 80) (xy 220 80)) (stroke (width 0.15) (type solid)))
+	(label "I2C_SDA" (at 190 79 0) (fields_autoplaced yes)
+		(effects (font (size 1.2 1.2)) (justify left bottom))
+	)
+
+	(wire (pts (xy 180 85) (xy 220 85)) (stroke (width 0.15) (type solid)))
+	(label "I2C_SCL" (at 190 84 0) (fields_autoplaced yes)
+		(effects (font (size 1.2 1.2)) (justify left bottom))
+	)
+
+	(wire (pts (xy 180 90) (xy 220 90)) (stroke (width 0.15) (type solid)))
+	(label "MPU_INT_WAKEUP" (at 190 89 0) (fields_autoplaced yes)
+		(effects (font (size 1.2 1.2)) (justify left bottom))
+	)
+
+	(wire (pts (xy 260 80) (xy 300 80)) (stroke (width 0.15) (type solid)))
+	(label "BDS_1PPS_SYNC" (at 270 79 0) (fields_autoplaced yes)
+		(effects (font (size 1.2 1.2)) (justify left bottom))
+	)
+
+	(wire (pts (xy 260 85) (xy 300 85)) (stroke (width 0.15) (type solid)))
+	(label "BDS_UART_RX" (at 270 84 0) (fields_autoplaced yes)
+		(effects (font (size 1.2 1.2)) (justify left bottom))
+	)
+
+	(wire (pts (xy 260 90) (xy 300 90)) (stroke (width 0.15) (type solid)))
+	(label "BDS_UART_TX" (at 270 89 0) (fields_autoplaced yes)
+		(effects (font (size 1.2 1.2)) (justify left bottom))
+	)
+
+	(text "A. Solar & Type-C MPPT Power Management (CN3065 + SS14)"
+		(at 35 35 0)
+		(effects (font (size 2.0 2.0) (bold yes)))
+	)
+
+	(text "B. Ultra-Low-Quiescent 3.3V LDO (ME6211C33, 40uA)"
+		(at 110 35 0)
+		(effects (font (size 2.0 2.0) (bold yes)))
+	)
+
+	(text "C. Zero-Quiescent Battery Fuel Gauge (SI2301 P-MOSFET + S8050)"
+		(at 35 110 0)
+		(effects (font (size 2.0 2.0) (bold yes)))
+	)
+
+	(text "D. ESP32-S3 Main Controller & Automatic Programming (CH340N)"
+		(at 160 110 0)
+		(effects (font (size 2.0 2.0) (bold yes)))
+	)
+
+	(text "E. 6-Axis Vibration Sensing (MPU-6050 / ICM-42688)"
+		(at 290 35 0)
+		(effects (font (size 2.0 2.0) (bold yes)))
+	)
+
+	(text "F. BeiDou BDS/GPS Dual-Mode & 1PPS Hardware Time Sync (ATGM336H)"
+		(at 290 110 0)
+		(effects (font (size 2.0 2.0) (bold yes)))
+	)
+)
