@@ -1,5 +1,13 @@
 # AI-BIM Studio V4 Pro · 智能建造全生命周期数字孪生工作台
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-38bdf8.svg)](https://www.python.org/)
+[![OpenBIM IFC4](https://img.shields.io/badge/OpenBIM-IFC4%20%2B%2017%20Formats-10b981.svg)](#核心能力一览)
+[![Live 3D Demo](https://img.shields.io/badge/Online%203D%20Demo-GitHub%20Pages-a78bfa.svg)](https://evan-hung.github.io/ai-bim-studio/)
+
+> **在线零安装 3D 体验地址（开启 GitHub Pages 后直接访问）**：https://evan-hung.github.io/ai-bim-studio/  
+> **硬件传感生态联动**：支持对接团队自研开源硬件节点 [digital-twin-platform (DT-Node V1.0 · ESP32 + MPU6050 + HX711)](https://gitee.com/LiJunZan/digital-twin-platform) 的 100Hz 实时串口/WebSocket/MQTT 数据流，构建“实体传感硬件 + AI-BIM 三维孪生”软硬一体闭环。
+
 面向设计—算量—施工—运维全链路的 **AI + BIM 多智能体智造平台**。采用 **「大语言模型语义编排（DeepSeek / OpenAI 兼容）+ 本地确定性工程计算引擎」** 双核架构，实现**意图驱动建模、11 项国标规范自愈、三专业管综自动翻弯消碰、22G101 节点三维配筋、跨软件 17 项格式无损适配**，以及**人工精细操作 + AI 智能助手双工作流并行**。
 
 ---
