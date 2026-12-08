@@ -1,0 +1,49 @@
+{
+  "currency": "CNY",
+  "tax_inclusive": true,
+  "remark": "参考国内商业综合体及甲级办公楼综合单价（可替换为股份公司内部企业定额）",
+  "rebar_kg_per_m3": {
+    "raft_foundation": 135.0,
+    "basement_wall": 145.0,
+    "column": 210.0,
+    "core_shear_wall": 185.0,
+    "beam": 165.0,
+    "slab": 115.0
+  },
+  "unit_prices": {
+    "concrete_C30_m3": 560.0,
+    "concrete_C35_m3": 610.0,
+    "concrete_C40_m3": 660.0,
+    "concrete_C45_m3": 710.0,
+    "concrete_C50_m3": 765.0,
+    "rebar_ton": 5600.0,
+    "formwork_scaffold_m2_gfa": 320.0,
+    "curtain_wall_tower_m2": 1450.0,
+    "curtain_wall_podium_m2": 1650.0,
+    "arch_fins_m2": 680.0,
+    "interior_fitout_commercial_m2": 1350.0,
+    "interior_fitout_office_m2": 980.0,
+    "basement_fitout_m2": 480.0,
+    "elec_tray_strong_m": 265.0,
+    "elec_tray_weak_m": 185.0,
+    "elec_vertical_busway_m": 2800.0,
+    "elec_substation_set": 1850000.0,
+    "elec_floor_dist_box_ea": 18500.0,
+    "elec_light_fixture_ea": 360.0,
+    "elec_cable_wiring_m2_gfa": 135.0,
+    "hvac_duct_m": 420.0,
+    "fire_pipe_m": 245.0,
+    "mep_reroute_fitting_ea": 1250.0,
+    "elevator_escalator_lump_per_floor": 145000.0,
+    "hvac_chiller_terminal_allowance_m2_gfa": 360.0
+  },
+  "carbon_factors": {
+    "concrete_C30_kgCO2_per_m3": 295.0,
+    "concrete_C35_kgCO2_per_m3": 325.0,
+    "concrete_C40_kgCO2_per_m3": 355.0,
+    "concrete_C45_kgCO2_per_m3": 385.0,
+    "concrete_C50_kgCO2_per_m3": 415.0,
+    "rebar_kgCO2_per_ton": 2340.0,
+    "curtain_wall_kgCO2_per_m2": 185.0
+  }
+}

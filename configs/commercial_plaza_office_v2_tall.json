@@ -1,0 +1,70 @@
+{
+  "project_name": "commercial_plaza_office_v2_tall",
+  "project_title": "星耀商业广场及甲级办公综合体（AI增量改模V2：塔楼加高至16层+9m大柱网）",
+  "location": "中国·示范工程",
+  "grid": {
+    "bay_x": 9.0,
+    "bay_y": 8.4,
+    "podium_bays_x": 7,
+    "podium_bays_y": 6,
+    "tower_bays_x": 5,
+    "tower_bays_y": 4,
+    "tower_offset_x": 1,
+    "tower_offset_y": 1
+  },
+  "levels": {
+    "basement_floors": 2,
+    "basement_height": 4.0,
+    "podium_floors": 3,
+    "podium_height": 5.4,
+    "tower_floors": 16,
+    "tower_height": 4.2,
+    "roof_penthouse_height": 4.8
+  },
+  "architecture": {
+    "has_atrium": true,
+    "atrium_start_bay_x": 2,
+    "atrium_bays_x": 3,
+    "atrium_start_bay_y": 2,
+    "atrium_bays_y": 2,
+    "core_wall_thickness": 0.45,
+    "basement_wall_thickness": 0.5,
+    "curtain_wall_mullion_spacing": 2.25,
+    "parapet_height": 1.2,
+    "entrance_canopy_depth": 4.8
+  },
+  "structure": {
+    "raft_thickness": 1.4,
+    "slab_thickness_basement": 0.24,
+    "slab_thickness_podium": 0.18,
+    "slab_thickness_tower": 0.15,
+    "column_size_basement": 1.0,
+    "column_size_podium": 0.95,
+    "column_size_tower_low": 0.9,
+    "column_size_tower_high": 0.75,
+    "primary_beam_width": 0.45,
+    "primary_beam_depth": 0.8,
+    "secondary_beam_width": 0.25,
+    "secondary_beam_depth": 0.55,
+    "concrete_grade_basement": "C40",
+    "concrete_grade_column_low": "C45",
+    "concrete_grade_column_high": "C40",
+    "concrete_grade_beam_slab": "C35",
+    "seismic_grade": "二级"
+  },
+  "electrical": {
+    "enable_electrical": true,
+    "strong_tray_width": 0.45,
+    "strong_tray_height": 0.15,
+    "weak_tray_width": 0.3,
+    "weak_tray_height": 0.12,
+    "tray_clearance_below_beam": 0.12,
+    "strong_weak_spacing": 0.45,
+    "auto_avoid_beam_clash": true,
+    "simulate_clash_demo": false,
+    "lighting_grid_per_bay": 2,
+    "min_net_height_commercial": 3.2,
+    "min_net_height_office": 2.7,
+    "min_net_height_basement": 2.4
+  }
+}
